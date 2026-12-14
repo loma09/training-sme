@@ -10,6 +10,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
+use Filament\Support\Colors\Color;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -26,6 +27,13 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->brandName('Training SME')
+            ->brandLogo(fn (): string => asset('images/brand/otsuka.png'))
+            ->darkModeBrandLogo(fn (): string => asset('images/brand/otsuka-white.png'))
+            ->brandLogoHeight('2.75rem')
+            ->colors([
+                'primary' => Color::hex('#0066A6'),
+                'gray' => Color::Slate,
+            ])
             ->login()
             ->pages([Dashboard::class])
             ->resources([TrainingBatchResource::class])

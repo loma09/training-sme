@@ -19,6 +19,16 @@ class TrainingBatch extends Model
         return $this->hasMany(TrainingAssignment::class);
     }
 
+    public function materials(): HasMany
+    {
+        return $this->hasMany(TrainingMaterial::class)->orderBy('position');
+    }
+
+    public function questions(): HasMany
+    {
+        return $this->hasMany(TrainingQuestion::class)->orderBy('position');
+    }
+
     public function syncAssignments(array $assignments): void
     {
         $this->assignments()->whereNotIn('member_id', array_column($assignments, 'member_id'))->delete();
