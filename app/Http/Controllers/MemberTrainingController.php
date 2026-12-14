@@ -10,24 +10,69 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
+use Inertia\Inertia;
+use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MemberTrainingController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): Response
     {
-        $trainings = TrainingBatch::query()
-            ->whereHas('assignments', fn ($query) => $query->where('member_id', $request->user()->id))
-            ->withCount('materials')
-            ->orderByDesc('scheduled_on')
-            ->paginate(12);
+        $status = $request->query('status', 'all');
+        $status = in_array($status, ['passed', 'failed', 'untaken'], true) ? $status : 'all';
+        $sort = $request->query('sort') === 'oldest' ? 'oldest' : 'newest';
+        $direction = $sort === 'oldest' ? 'asc' : 'desc';
+        $forMember = fn ($query) => $query->where('member_id', $request->user()->id);
 
-        return view('member.index', compact('trainings'));
+        $trainings = TrainingBatch::query()
+            ->whereHas('assignments', function ($query) use ($forMember, $status): void {
+                $forMember($query);
+                match ($status) {
+                    'passed' => $query->whereHas('latestAttempt', fn ($attempt) => $attempt->where('score', '>=', TrainingAttempt::PASS_SCORE)),
+                    'failed' => $query->whereHas('latestAttempt', fn ($attempt) => $attempt->where('score', '<', TrainingAttempt::PASS_SCORE)),
+                    'untaken' => $query->whereDoesntHave('attempts'),
+                    default => null,
+                };
+            })
+            ->with(['assignments' => fn ($query) => $forMember($query)->with('latestAttempt')])
+            ->withCount('materials')
+            ->orderBy('scheduled_on', $direction)
+            ->orderBy('id', $direction)
+            ->paginate(12)
+            ->withQueryString();
+
+        $featured = $status === 'all'
+            ? $trainings->first(fn (TrainingBatch $batch) => $batch->materials_count > 0)
+            : null;
+        $featuredMaterial = $featured?->materials()->first();
+
+        return Inertia::render('Library', [
+            'trainings' => $trainings->getCollection()->map(function (TrainingBatch $batch): array {
+                $score = $batch->assignments->first()?->latestAttempt?->score;
+
+                return $this->batchView($batch) + [
+                    'status' => match (true) {
+                        $score === null => 'untaken',
+                        $score >= TrainingAttempt::PASS_SCORE => 'passed',
+                        default => 'failed',
+                    },
+                ];
+            }),
+            'filters' => compact('status', 'sort'),
+            'featuredId' => $featured?->id,
+            'cover' => $featuredMaterial ? route('member.pdf', [$featured, $featuredMaterial->id]) : null,
+            'pagination' => [
+                'total' => $trainings->total(),
+                'current' => $trainings->currentPage(),
+                'last' => $trainings->lastPage(),
+                'previous' => $trainings->previousPageUrl(),
+                'next' => $trainings->nextPageUrl(),
+            ],
+        ]);
     }
 
-    public function materials(Request $request, TrainingBatch $batch): View
+    public function materials(Request $request, TrainingBatch $batch): Response
     {
         $assignment = $this->assignment($request, $batch);
         $materials = $batch->materials()->get();
@@ -35,12 +80,18 @@ class MemberTrainingController extends Controller
         $material = $requested ? $materials->firstWhere('id', $requested) : $materials->first();
         abort_if($requested && ! $material, 404);
 
-        return view('member.materials', [
-            'batch' => $batch,
-            'materials' => $materials,
-            'material' => $material,
+        return Inertia::render('Materials', [
+            'batch' => $this->batchView($batch),
+            'materials' => $materials->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'href' => route('member.materials', ['batch' => $batch, 'materi' => $item->id]),
+                'pdf' => route('member.pdf', [$batch, $item->id]),
+                'original' => $item->source_path ? route('member.original', [$batch, $item->id]) : null,
+            ]),
+            'selectedId' => $material?->id,
             'hasTest' => $batch->questions()->exists(),
-            'latestAttempt' => $assignment->attempts()->latest('number')->first(),
+            'latestAttempt' => $assignment->attempts()->latest('number')->first()?->only('number', 'score'),
         ]);
     }
 
@@ -68,7 +119,7 @@ class MemberTrainingController extends Controller
         return $disk->download($file->source_path, null, ['Cache-Control' => 'private, no-store']);
     }
 
-    public function test(Request $request, TrainingBatch $batch): View
+    public function test(Request $request, TrainingBatch $batch): Response
     {
         $assignment = $this->assignment($request, $batch);
         $attempts = $assignment->attempts()->latest('number')->get();
@@ -76,13 +127,17 @@ class MemberTrainingController extends Controller
         $remaining = max(0, TrainingAttempt::ATTEMPT_LIMIT - $attempts->count());
         $passed = $latest && $latest->score >= TrainingAttempt::PASS_SCORE;
 
-        return view('member.test', [
-            'batch' => $batch,
-            'attempts' => $attempts,
-            'latest' => $latest,
+        return Inertia::render('Test', [
+            'batch' => $this->batchView($batch),
+            'attempts' => $attempts->map->only('number', 'score'),
+            'latest' => $latest?->only('number', 'score'),
             'remaining' => $remaining,
-            'passed' => $passed,
-            'questions' => $passed || $remaining === 0 ? collect() : $batch->questions()->get(),
+            'passed' => (bool) $passed,
+            'passScore' => TrainingAttempt::PASS_SCORE,
+            'attemptLimit' => TrainingAttempt::ATTEMPT_LIMIT,
+            'questions' => $passed || $remaining === 0
+                ? []
+                : $batch->questions()->get()->map->only('id', 'prompt', 'choices'),
         ]);
     }
 
@@ -121,6 +176,19 @@ class MemberTrainingController extends Controller
         });
 
         return to_route('member.test', $batch);
+    }
+
+    private function batchView(TrainingBatch $batch): array
+    {
+        return [
+            'id' => $batch->id,
+            'title' => $batch->title,
+            'description' => $batch->description,
+            'scheduled' => $batch->scheduled_on->locale('id')->translatedFormat('j F Y'),
+            'materialsCount' => $batch->materials_count,
+            'href' => route('member.materials', $batch),
+            'testHref' => route('member.test', $batch),
+        ];
     }
 
     private function assignment(Request $request, TrainingBatch $batch): TrainingAssignment

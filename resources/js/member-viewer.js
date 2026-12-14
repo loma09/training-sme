@@ -6,6 +6,29 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const reader = document.querySelector('[data-reader]');
 if (reader) openViewer(reader);
 
+const cover = document.querySelector('[data-course-cover]');
+if (cover) drawCover(cover);
+
+async function drawCover(cover) {
+    const loading = pdfjs.getDocument({ url: cover.dataset.courseCover });
+    try {
+        const pdf = await loading.promise;
+        const page = await pdf.getPage(1);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: 900 / base.width });
+        const canvas = cover.querySelector('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvas, viewport }).promise;
+        cover.querySelector('[data-cover-fallback]').hidden = true;
+        canvas.hidden = false;
+    } catch (error) {
+        console.warn('Pratinjau materi:', error.message);
+    } finally {
+        await loading.destroy();
+    }
+}
+
 async function openViewer(reader) {
     const canvas = reader.querySelector('[data-page]');
     const stage = reader.querySelector('.reader-stage');

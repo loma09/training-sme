@@ -3,17 +3,20 @@
 use App\Http\Controllers\MemberLoginController;
 use App\Http\Controllers\MemberTrainingController;
 use App\Http\Middleware\EnsureMember;
+use App\Http\Middleware\MemberInertia;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 
 Route::get('/', function () {
     return view('welcome');
 });
 
-Route::view('/member/login', 'member.login')->name('login');
+Route::get('/member/login', fn () => Inertia::render('Login'))
+    ->middleware(MemberInertia::class)->name('login');
 Route::post('/member/login', [MemberLoginController::class, 'store'])
-    ->middleware('throttle:6,1')->name('member.login');
+    ->middleware([MemberInertia::class, 'throttle:6,1'])->name('member.login');
 
-Route::prefix('member')->name('member.')->middleware(['auth', EnsureMember::class])->group(function (): void {
+Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth', EnsureMember::class])->group(function (): void {
     Route::get('/', [MemberTrainingController::class, 'index'])->name('index');
     Route::post('/logout', [MemberLoginController::class, 'destroy'])->name('logout');
     Route::get('/training/{batch}', [MemberTrainingController::class, 'materials'])->name('materials');

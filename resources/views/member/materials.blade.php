@@ -15,6 +15,8 @@
         @if ($batch->description)<p class="muted">{{ $batch->description }}</p>@endif
     </header>
 
+    @include('member.course-nav', ['testing' => false])
+
     @if ($material)
         <div class="lesson-layout">
             <section aria-labelledby="lesson-title" class="lesson">
@@ -47,7 +49,7 @@
                 </div>
             </section>
             <aside class="lesson-outline" aria-labelledby="outline-title">
-                <h2 id="outline-title">Daftar materi</h2>
+                <h2 id="outline-title">Daftar materi <span class="outline-count">{{ $materials->count() }}</span></h2>
                 <ol>
                     @foreach ($materials as $item)
                         <li>

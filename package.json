@@ -8,6 +8,7 @@
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",
+        "@vitejs/plugin-react": "^5.2.0",
         "axios": "^1.11.0",
         "concurrently": "^9.0.1",
         "laravel-vite-plugin": "^2.0.0",
@@ -15,6 +16,10 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
-        "pdfjs-dist": "^6.5.438"
+        "@fontsource-variable/dm-sans": "^5.3.1",
+        "@inertiajs/react": "^3.11.0",
+        "pdfjs-dist": "^6.5.438",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
     }
 }

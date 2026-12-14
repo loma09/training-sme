@@ -1,0 +1,110 @@
+import { Link, useForm } from '@inertiajs/react';
+import { useRef, useState } from 'react';
+import Shell, { CourseTabs } from '../Shell';
+
+export default function Test({ batch, attempts, latest, remaining, passed, passScore, attemptLimit, questions }) {
+    const form = useForm({ answers: {} });
+    const [step, setStep] = useState(0);
+    const [review, setReview] = useState(false);
+    const [retry, setRetry] = useState(false);
+    const title = useRef(null);
+    const question = questions[step];
+    const answered = questions.filter(({ id }) => form.data.answers[id] !== undefined).length;
+    const showingResult = latest && (!retry || passed || !remaining);
+
+    function changeStep(index, showReview = false) {
+        setStep(index);
+        setReview(showReview);
+        requestAnimationFrame(() => title.current?.focus());
+    }
+
+    function submit() {
+        form.post(batch.testHref, {
+            onSuccess: () => { form.reset(); setStep(0); setReview(false); setRetry(false); },
+        });
+    }
+
+    const firstError = Object.values(form.errors)[0];
+
+    return (
+        <Shell title="Post-test" className="course">
+            <Link href="/member" className="crumb">Kembali ke Training Saya</Link>
+            <header className="course-heading"><h1>{batch.title}</h1></header>
+            <CourseTabs batch={batch} active="test" />
+            <div className="quiz-layout">
+                <section className="quiz-paper" aria-labelledby="test-title">
+                    <h2 id="test-title">Post-test</h2>
+                    {showingResult ? <>
+                        <section className={'score-card ' + (passed ? 'passed' : '')} aria-label="Hasil terakhir">
+                            <div>
+                                <strong>{passed ? 'Lulus' : remaining ? 'Belum lulus' : 'Perlu tindak lanjut'}</strong>
+                                <p>{passed ? 'Post-test selesai.' : remaining ? 'Kamu bisa langsung mengerjakan ulang.' : 'Jatah tes ulang habis. Hubungi HR.'}</p>
+                            </div>
+                            <div className="score" aria-label={'Nilai ' + latest.score + ' dari 100'}>
+                                {latest.score}<small>/100</small>
+                            </div>
+                        </section>
+                        {remaining > 0 && !passed && <button type="button" className="primary" onClick={() => setRetry(true)}>Kerjakan ulang</button>}
+                        <details className="attempt-history">
+                            <summary>Riwayat percobaan <span className="history-show" aria-hidden="true">Tampilkan</span><span className="history-hide" aria-hidden="true">Sembunyikan</span></summary>
+                            <ul>{attempts.map((attempt) => <li key={attempt.number}><span>Percobaan {attempt.number}</span><strong>{attempt.score}/100</strong></li>)}</ul>
+                        </details>
+                    </> : question ? <>
+                        <div className="test-meter">
+                            <span>{answered} dari {questions.length} terjawab</span>
+                            <progress aria-label="Progres post-test"
+                                aria-valuetext={answered + ' dari ' + questions.length + ' soal terjawab'}
+                                max={questions.length} value={answered} />
+                        </div>
+                        {firstError && <p role="alert" className="form-error">{Array.isArray(firstError) ? firstError[0] : firstError}</p>}
+                        {review ? <>
+                            <h3 tabIndex="-1" ref={title}>Tinjau jawaban</h3>
+                            <ol className="review-list">
+                                {questions.map((item, index) => (
+                                    <li key={item.id}><div>{item.prompt}<small>{item.choices[form.data.answers[item.id]] ?? 'Belum dijawab'}</small></div><button type="button" onClick={() => changeStep(index)}>Ubah</button></li>
+                                ))}
+                            </ol>
+                        </> : <>
+                            <p className="question-count">Soal {step + 1} dari {questions.length}</p>
+                            <h3 id="post-test-question" tabIndex="-1" ref={title}>{question.prompt}</h3>
+                            <fieldset className="options" aria-labelledby="post-test-question">
+                                <legend className="sr-only">Pilih satu jawaban</legend>
+                                {question.choices.map((choice, index) => <label key={index} className="choice">
+                                    <input type="radio" name={'question-' + question.id} checked={form.data.answers[question.id] === index}
+                                        onChange={() => form.setData('answers', { ...form.data.answers, [question.id]: index })} />
+                                    <span>{choice}</span>
+                                </label>)}
+                            </fieldset>
+                        </>}
+                        <div className="quiz-actions">
+                            <button type="button" className="secondary" disabled={!review && step === 0}
+                                onClick={() => changeStep(review ? step : step - 1)}>Sebelumnya</button>
+                            {review ? <button type="button" className="primary" onClick={submit}
+                                disabled={form.processing || answered !== questions.length}>{form.processing ? 'Mengirim…' : 'Kirim jawaban'}</button>
+                                : step < questions.length - 1
+                                    ? <button type="button" className="primary" onClick={() => changeStep(step + 1)} disabled={form.data.answers[question.id] === undefined}>Berikutnya</button>
+                                    : <button type="button" className="primary" onClick={() => changeStep(step, true)} disabled={answered !== questions.length}>Tinjau jawaban</button>}
+                        </div>
+                    </> : <p className="empty">Post-test belum tersedia.</p>}
+                </section>
+                <aside className="quiz-side">
+                    <h2>Ketentuan tes</h2>
+                    <dl>
+                        <div><dt>Nilai lulus</dt><dd>{passScore}/100</dd></div>
+                        <div><dt>Sisa percobaan</dt><dd>{remaining} dari {attemptLimit}</dd></div>
+                    </dl>
+                    {!showingResult && questions.length > 0 && (
+                        <nav className="question-nav" aria-label="Pilih soal">
+                            {questions.map((item, index) => (
+                                <button type="button" key={item.id} aria-label={'Soal ' + (index + 1) + (form.data.answers[item.id] !== undefined ? ', terjawab' : '')}
+                                    aria-current={!review && step === index ? 'step' : undefined}
+                                    data-answered={form.data.answers[item.id] !== undefined}
+                                    onClick={() => changeStep(index)}>{index + 1}</button>
+                            ))}
+                        </nav>
+                    )}
+                </aside>
+            </div>
+        </Shell>
+    );
+}

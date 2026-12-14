@@ -4,6 +4,7 @@
 
 @section('content')
     <a class="back" href="{{ route('member.materials', $batch) }}">← Kembali ke materi</a>
+    @include('member.course-nav', ['testing' => true, 'hasTest' => true])
     <div class="test-column">
         <header class="course-header">
             <h1>Post-test</h1>
@@ -11,13 +12,15 @@
         </header>
         @if ($latest)
             <section class="result" aria-labelledby="result-title">
-                <h2 id="result-title">
-                    @if ($passed) Lulus
-                    @elseif ($remaining > 0) Belum lulus
-                    @else Perlu tindak lanjut
-                    @endif
-                </h2>
-                <p>Nilai terakhir <strong>{{ $latest->score }}/100</strong>.</p>
+                <div class="result-line">
+                    <h2 id="result-title">
+                        @if ($passed) Lulus
+                        @elseif ($remaining > 0) Belum lulus
+                        @else Perlu tindak lanjut
+                        @endif
+                    </h2>
+                    <p class="result-score" aria-label="Nilai terakhir {{ $latest->score }} dari 100">{{ $latest->score }}<span>/100</span></p>
+                </div>
                 @if (!$passed && $remaining > 0)
                     <p>Sisa percobaan: {{ $remaining }}. Kamu bisa langsung mengerjakan ulang.</p>
                 @elseif (!$passed)
@@ -37,7 +40,7 @@
         @if ($questions->isNotEmpty())
             <form method="post" action="{{ route('member.submit', $batch) }}" class="test-form">
                 @csrf
-                <p class="muted">Percobaan {{ $attempts->count() + 1 }} dari {{ \App\Models\TrainingAttempt::ATTEMPT_LIMIT }}. Pilih satu jawaban per soal.</p>
+                <div class="test-guidance"><p>Percobaan <strong>{{ $attempts->count() + 1 }} dari {{ \App\Models\TrainingAttempt::ATTEMPT_LIMIT }}</strong></p><p class="muted">Pilih satu jawaban per soal.</p></div>
                 @if ($errors->any())
                     <p class="error" role="alert">{{ $errors->first() }}</p>
                 @endif

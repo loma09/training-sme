@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\TrainingRole;
+use App\Http\Middleware\MemberInertia;
 use App\Models\TrainingBatch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -70,6 +71,66 @@ class MemberTrainingTest extends TestCase
         }
         $this->post($otherUrl, ['answers' => [$question->id => 0]])->assertStatus(409);
         $this->assertDatabaseHas('training_attempts', ['training_assignment_id' => $otherAssignment->id, 'number' => 3, 'score' => 0]);
+    }
+
+    public function test_member_pages_return_react_components_without_answer_keys(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch] = $this->training('Pelatihan internal', $member);
+        $batch->questions()->create([
+            'prompt' => 'Pilih jawaban',
+            'choices' => ['Satu', 'Dua'],
+            'correct_index' => 1,
+            'position' => 1,
+        ]);
+
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+
+        $this->actingAs($member)
+            ->get('/member', $headers)
+            ->assertJsonPath('component', 'Library')
+            ->assertJsonPath('props.trainings.0.title', 'Pelatihan internal');
+
+        $this->get("/member/training/{$batch->id}/tes", $headers)
+            ->assertJsonPath('component', 'Test')
+            ->assertJsonPath('props.questions.0.prompt', 'Pilih jawaban')
+            ->assertJsonMissingPath('props.questions.0.correct_index');
+    }
+
+    public function test_member_library_filters_by_the_latest_attempt_and_sorts_by_training_date(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$passed, $passedSeat] = $this->training('Batch lulus', $member);
+        [$failed, $failedSeat] = $this->training('Batch belum lulus', $member);
+        [$untaken] = $this->training('Batch belum tes', $member);
+        [, $otherSeat] = $this->training('Batch member lain', $this->user(TrainingRole::Member));
+        $passed->update(['scheduled_on' => today()->subDays(3)]);
+        $failed->update(['scheduled_on' => today()->subDay()]);
+        $passedSeat->attempts()->create(['number' => 1, 'score' => 50, 'answers' => []]);
+        $passedSeat->attempts()->create(['number' => 2, 'score' => 70, 'answers' => []]);
+        $failedSeat->attempts()->create(['number' => 1, 'score' => 69, 'answers' => []]);
+        $otherSeat->attempts()->create(['number' => 1, 'score' => 100, 'answers' => []]);
+
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+
+        $this->actingAs($member)
+            ->get('/member?sort=oldest', $headers)
+            ->assertJsonPath('props.trainings.0.id', $passed->id)
+            ->assertJsonPath('props.trainings.2.id', $untaken->id);
+
+        $this->get('/member', $headers)->assertJsonPath('props.trainings.0.id', $untaken->id);
+        $this->get('/member?status=passed', $headers)->assertJsonCount(1, 'props.trainings')
+            ->assertJsonPath('props.trainings.0.id', $passed->id);
+        $this->get('/member?status=failed', $headers)->assertJsonCount(1, 'props.trainings')
+            ->assertJsonPath('props.trainings.0.id', $failed->id);
+        $this->get('/member?status=untaken', $headers)->assertJsonCount(1, 'props.trainings')
+            ->assertJsonPath('props.trainings.0.id', $untaken->id);
     }
 
     private function training(string $title, User $member): array

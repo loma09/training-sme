@@ -27,6 +27,7 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->brandName('Training SME')
+            ->favicon(fn (): string => asset('favicon.ico') . '?v=otsuka')
             ->brandLogo(fn (): string => asset('images/brand/otsuka.png'))
             ->darkModeBrandLogo(fn (): string => asset('images/brand/otsuka-white.png'))
             ->brandLogoHeight('2.75rem')
