@@ -4,12 +4,18 @@ import Shell, { CourseTabs } from '../Shell';
 
 const PdfReader = lazy(() => import('../PdfReader'));
 
-export default function Materials({ batch, materials, selectedId, hasTest, latestAttempt }) {
-    const selected = materials.find((item) => item.id === selectedId);
+export default function Materials({ batch, modules, selectedId, hasTest, latestAttempt, postTestDue }) {
+    const activeModule = modules.find((module) => module.materials.some((item) => item.id === selectedId));
+    const selected = activeModule?.materials.find((item) => item.id === selectedId);
 
     return (
         <Shell title={batch.title} className="course">
-            <Link href="/member" className="crumb">Kembali ke Training Saya</Link>
+            <Link href="/member" className="crumb">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                </svg>
+                Kembali ke Training Saya
+            </Link>
             <header className="course-heading">
                 <h1>{batch.title}</h1>
             </header>
@@ -18,37 +24,71 @@ export default function Materials({ batch, materials, selectedId, hasTest, lates
             {selected ? (
                 <div className="learning-layout">
                     <div className="learning-main">
+                        <div className="module-context">
+                            <span>{activeModule.title}</span>
+                            <a href="#outline-title" className="module-jump">Daftar modul</a>
+                        </div>
                         <div className="player-heading">
                             <h2>{selected.title}</h2>
-                            <span>{selected.original ? 'PowerPoint' : 'PDF'}</span>
+                            <span className="format-badge">{selected.original ? 'PowerPoint' : 'PDF'}</span>
                         </div>
                         <Suspense fallback={<div className="reader-loading">Memuat pemutar materi…</div>}>
                             <PdfReader key={selected.id} url={selected.pdf} title={selected.title} />
                         </Suspense>
                         <div className="file-links">
-                            <a href={selected.pdf} target="_blank" rel="noreferrer">Buka PDF di tab baru</a>
-                            {selected.original && <a href={selected.original}>Unduh PowerPoint</a>}
+                            <a href={selected.pdf} target="_blank" rel="noreferrer">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                    <polyline points="15 3 21 3 21 9" />
+                                    <line x1="10" x2="21" y1="14" y2="3" />
+                                </svg>
+                                Buka PDF di tab baru
+                            </a>
+                            {selected.original && (
+                                <a href={selected.original}>
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                        <polyline points="7 10 12 15 17 10" />
+                                        <line x1="12" x2="12" y1="15" y2="3" />
+                                    </svg>
+                                    Unduh PowerPoint
+                                </a>
+                            )}
                         </div>
                     </div>
 
                     <aside className="outline" aria-labelledby="outline-title">
-                        <h2 id="outline-title">Materi training <span>{materials.length}</span></h2>
-                        <ol>
-                            {materials.map((item, index) => (
-                                <li key={item.id}>
-                                    <Link href={item.href} aria-current={item.id === selectedId ? 'page' : undefined}>
-                                        <span className="outline-number">{index + 1}</span>
-                                        <span>{item.title}<small>{item.original ? 'PowerPoint' : 'PDF'}</small></span>
-                                    </Link>
-                                </li>
-                            ))}
-                        </ol>
-                        {hasTest && <Link href={batch.testHref} className="outline-test">
-                            {latestAttempt ? 'Lihat hasil post-test' : 'Mulai post-test'}
-                        </Link>}
+                        <h2 id="outline-title" tabIndex={-1}>Modul training</h2>
+                        {modules.map((module) => (
+                            <section className="outline-module" key={module.id ?? 'general'}>
+                                <h3>{module.title}</h3>
+                                <ul>
+                                    {module.materials.map((item) => (
+                                        <li key={item.id}>
+                                            <Link href={item.href} aria-current={item.id === selectedId ? 'page' : undefined}>
+                                                <span>
+                                                    {item.title}
+                                                    <small>{item.original ? 'PowerPoint' : 'PDF'}</small>
+                                                </span>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                        {hasTest && (
+                            <div className="outline-test-wrap">
+                                <Link href={batch.testHref} className="outline-test">
+                                    {latestAttempt ? 'Lihat hasil post-test' : 'Mulai post-test akhir'}
+                                </Link>
+                                {postTestDue && <p className="outline-deadline">Tenggat tes {postTestDue} WIB</p>}
+                            </div>
+                        )}
                     </aside>
                 </div>
-            ) : <p className="empty">Materi training belum tersedia.</p>}
+            ) : (
+                <p className="empty">Materi training belum tersedia.</p>
+            )}
         </Shell>
     );
 }

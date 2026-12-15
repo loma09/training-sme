@@ -11,7 +11,17 @@ class EnsureMember
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->role === TrainingRole::Member, 403);
+        $user = $request->user();
+
+        if ($user?->deactivated_at !== null) {
+            auth()->guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login');
+        }
+
+        abort_unless($user?->role === TrainingRole::Member, 403);
 
         return $next($request);
     }

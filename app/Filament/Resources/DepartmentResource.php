@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
+use App\Models\Department;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class DepartmentResource extends Resource
+{
+    protected static ?string $model = Department::class;
+
+    protected static ?string $slug = 'departemen';
+
+    protected static ?string $modelLabel = 'Departemen';
+
+    protected static ?string $pluralModelLabel = 'Departemen';
+
+    protected static string|\UnitEnum|null $navigationGroup = 'Master data';
+
+    protected static ?int $navigationSort = 11;
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name')->label('Nama departemen')->trim()->maxLength(150)->required()->unique(ignoreRecord: true),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table->defaultSort('name')->recordTitleAttribute('name')
+            ->columns([
+                TextColumn::make('name')->label('Nama departemen')->searchable()->sortable(),
+                TextColumn::make('teams_count')->label('Tim')->counts('teams')->sortable(),
+            ])
+            ->recordActions([EditAction::make()]);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ListDepartments::route('/')];
+    }
+}

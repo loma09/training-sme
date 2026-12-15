@@ -44,6 +44,19 @@ class DemoAccessTest extends TestCase
         $this->get('/admin')->assertRedirect('/admin/login');
     }
 
+    public function test_member_session_does_not_skip_the_admin_login(): void
+    {
+        $member = User::factory()->make();
+        $member->role = TrainingRole::Member;
+        $member->save();
+
+        $this->actingAs($member, 'web')
+            ->get('/admin/login')
+            ->assertOk();
+
+        $this->get('/admin')->assertRedirect('/admin/login');
+    }
+
     #[DataProvider('panelAccessByRole')]
     public function test_admin_panel_access_depends_on_role(string $role, int $status): void
     {
@@ -51,7 +64,7 @@ class DemoAccessTest extends TestCase
         $user->role = TrainingRole::from($role);
         $user->save();
 
-        $this->actingAs($user)->get('/admin')->assertStatus($status);
+        $this->actingAs($user, 'admin')->get('/admin')->assertStatus($status);
     }
 
     public static function panelAccessByRole(): array
@@ -59,7 +72,7 @@ class DemoAccessTest extends TestCase
         return [
             'super admin' => ['super_admin', 200],
             'HR admin' => ['hr_admin', 200],
-            'SME' => ['sme', 403],
+            'SME' => ['sme', 200],
             'member' => ['member', 403],
             'manager' => ['manager', 403],
         ];

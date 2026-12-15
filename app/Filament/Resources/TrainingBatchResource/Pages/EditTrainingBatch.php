@@ -4,6 +4,7 @@ namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingBatch;
+use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -12,6 +13,15 @@ use Illuminate\Support\Facades\DB;
 class EditTrainingBatch extends EditRecord
 {
     protected static string $resource = TrainingBatchResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('materials')
+                ->label('Materi')
+                ->url(fn (): string => TrainingBatchResource::getUrl('materials', ['record' => $this->getRecord()])),
+        ];
+    }
 
     protected function mutateFormDataBeforeFill(array $data): array
     {

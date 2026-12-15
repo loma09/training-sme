@@ -5,11 +5,19 @@ namespace Tests\Feature;
 use App\Enums\TrainingRole;
 use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\EditTrainingBatch;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
+use App\Filament\Resources\TrainingBatchResource\RelationManagers\QuestionsRelationManager;
+use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
+use App\Models\TrainingMaterial;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -135,10 +143,168 @@ class TrainingBatchTest extends TestCase
         ]);
     }
 
+    public function test_assigned_sme_uploads_and_revises_and_hr_controls_visibility(): void
+    {
+        $sme = $this->user(TrainingRole::Sme);
+        $otherSme = $this->user(TrainingRole::Sme);
+        $hr = $this->user(TrainingRole::HrAdmin);
+        $member = $this->user(TrainingRole::Member);
+        $disk = Storage::fake('local');
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
+        $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $member->id]);
+        $batch->smeSessions()->create([
+            'sme_id' => $sme->id, 'number' => 1, 'scheduled_on' => today(), 'status' => SmeTrainingSession::ATTENDED,
+        ]);
+        $module = $batch->modules()->create(['title' => 'Pengenalan', 'position' => 1]);
+        $pdf = file_get_contents(database_path('fixtures/member-demo/pengantar.pdf'));
+        $pageUrl = "/admin/batch-training/{$batch->id}/materi";
+        $this->withoutVite();
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($otherSme, 'admin')->get($pageUrl)->assertNotFound();
+        $this->actingAs($sme, 'admin');
+        $page = Livewire::test(TrainingMaterials::class, ['record' => $batch->id]);
+
+        $page->callAction(TestAction::make('addMaterial')->table(), [
+            'title' => 'Panduan',
+            'training_module_id' => $module->id,
+            'document' => [UploadedFile::fake()->createWithContent('panduan.pdf', $pdf)],
+        ])->assertHasNoActionErrors();
+
+        $material = $batch->materials()->sole();
+        $this->assertSame(TrainingMaterial::PENDING, $material->status);
+        $this->assertSame($sme->id, $material->submitted_by_id);
+        $this->assertSame($module->id, $material->training_module_id);
+        $disk->assertExists($material->pdf_path);
+        $previous = $material->pdf_path;
+        $fileUrl = "/member/training/{$batch->id}/materi/{$material->id}/pdf";
+
+        $this->actingAs($member, 'web')->get($fileUrl)->assertNotFound();
+        $this->actingAs($hr, 'admin');
+        $this->get(route('admin.materials.preview', [$batch, $material->id]))->assertOk();
+        Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('addMaterial')->table())
+            ->callAction(TestAction::make('rejectMaterial')->table($material), [
+                'submission_token' => $material->submission_token,
+                'review_note' => 'Tambahkan langkah pemeriksaan.',
+            ])->assertHasNoActionErrors();
+
+        $this->assertSame(TrainingMaterial::REJECTED, $material->refresh()->status);
+        $this->assertSame('Tambahkan langkah pemeriksaan.', $material->review_note);
+        $oldToken = $material->submission_token;
+
+        $this->actingAs($sme, 'admin');
+        Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
+            ->callAction(TestAction::make('editMaterial')->table($material), [
+                'title' => 'Panduan revisi',
+                'document' => [UploadedFile::fake()->createWithContent('panduan-revisi.pdf', $pdf)],
+            ])->assertHasNoActionErrors();
+
+        $material->refresh();
+        $this->assertSame('Panduan revisi', $material->title);
+        $this->assertSame($module->id, $material->training_module_id);
+        $this->assertSame(TrainingMaterial::PENDING, $material->status);
+        $this->assertNotSame($oldToken, $material->submission_token);
+        $disk->assertExists($material->pdf_path);
+        $disk->assertExists($previous);
+        $this->assertSame(2, $material->version);
+        $this->assertDatabaseHas('training_material_versions', [
+            'training_material_id' => $material->id,
+            'version' => 1,
+            'status' => TrainingMaterial::REJECTED,
+            'pdf_path' => $previous,
+        ]);
+
+        $this->actingAs($hr, 'admin');
+        Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
+            ->callAction(TestAction::make('approveMaterial')->table($material), [
+                'submission_token' => $oldToken,
+            ])->assertNotified('Materi sudah berubah. Buka ulang sebelum menilai.');
+        $this->assertSame(TrainingMaterial::PENDING, $material->refresh()->status);
+
+        Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
+            ->callAction(TestAction::make('approveMaterial')->table($material), [
+                'submission_token' => $material->submission_token,
+            ])->assertHasNoActionErrors();
+
+        $this->assertSame(TrainingMaterial::APPROVED, $material->refresh()->status);
+        $this->assertSame($hr->id, $material->reviewed_by_id);
+        $this->actingAs($member, 'web')->get($fileUrl)->assertOk();
+    }
+
+    public function test_hr_can_manage_modules_and_move_approved_material_within_the_batch(): void
+    {
+        $this->withoutVite();
+        $this->usePanel(TrainingRole::HrAdmin);
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
+        $other = TrainingBatch::create(['title' => 'Batch lain', 'scheduled_on' => today()]);
+        $foreignModule = $other->modules()->create(['title' => 'Modul lain', 'position' => 1]);
+        $material = $batch->materials()->create(['title' => 'File lama', 'pdf_path' => 'training/old.pdf', 'position' => 1]);
+
+        $page = Livewire::test(TrainingModules::class, ['record' => $batch->id]);
+        $page->callAction(TestAction::make('addModule')->table(), ['title' => 'Pengenalan', 'position' => 2])
+            ->assertHasNoActionErrors();
+        $module = $batch->modules()->sole();
+        $page->callAction(TestAction::make('editModule')->table($module), ['title' => 'Dasar-dasar', 'position' => 1])
+            ->assertHasNoActionErrors();
+        $this->assertSame('Dasar-dasar', $module->refresh()->title);
+
+        $page = Livewire::test(TrainingMaterials::class, ['record' => $batch->id]);
+        $page->callAction(TestAction::make('moveMaterial')->table($material), ['training_module_id' => $foreignModule->id])
+            ->assertHasActionErrors(['training_module_id']);
+        $this->assertNull($material->refresh()->training_module_id);
+
+        $page->fillForm(['training_module_id' => $module->id])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame($module->id, $material->refresh()->training_module_id);
+        $this->assertSame(TrainingMaterial::APPROVED, $material->status);
+        $url = "/admin/batch-training/{$batch->id}/modul";
+        $sme = $this->user(TrainingRole::Sme);
+        $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
+        $this->actingAs($sme, 'admin')->get($url)->assertForbidden();
+    }
+
+    public function test_hr_can_create_and_edit_questions_with_one_answer_key(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
+        Repeater::fake();
+        $manager = Livewire::test(QuestionsRelationManager::class, [
+            'ownerRecord' => $batch, 'pageClass' => EditTrainingBatch::class,
+        ]);
+        $action = TestAction::make('addQuestion')->table();
+
+        $manager->callAction($action, [
+            'prompt' => 'Pilih jawaban',
+            'options' => [['text' => 'Satu', 'correct' => true], ['text' => 'Dua', 'correct' => true]],
+        ])->assertHasActionErrors(['options']);
+        $this->assertDatabaseCount('training_questions', 0);
+
+        $manager->call('unmountAction');
+        $manager->callAction($action, [
+            'prompt' => 'Pilih jawaban',
+            'options' => [['text' => 'Satu', 'correct' => false], ['text' => 'Dua', 'correct' => true]],
+        ])->assertHasNoActionErrors();
+
+        $question = $batch->questions()->sole();
+        $this->assertSame(['Satu', 'Dua'], $question->choices);
+        $this->assertSame(1, $question->correct_index);
+
+        $manager->callAction(TestAction::make('editQuestion')->table($question), [
+            'prompt' => 'Pertanyaan revisi',
+            'options' => [['text' => 'Satu', 'correct' => true], ['text' => 'Dua', 'correct' => false]],
+        ])->assertHasNoActionErrors();
+
+        $this->assertSame('Pertanyaan revisi', $question->refresh()->prompt);
+        $this->assertSame(0, $question->correct_index);
+    }
+
     private function usePanel(TrainingRole $role): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($this->user($role));
+        $this->actingAs($this->user($role), 'admin');
     }
 
     private function user(TrainingRole $role): User

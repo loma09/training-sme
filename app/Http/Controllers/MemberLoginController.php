@@ -17,7 +17,7 @@ class MemberLoginController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials + ['role' => TrainingRole::Member->value])) {
+        if (! Auth::guard('web')->attempt($credentials + ['role' => TrainingRole::Member->value, 'deactivated_at' => null])) {
             throw ValidationException::withMessages(['email' => 'Email atau kata sandi member tidak sesuai.']);
         }
 
@@ -28,7 +28,7 @@ class MemberLoginController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
-        Auth::logout();
+        Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

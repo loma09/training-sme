@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Enums\TrainingRole;
 use App\Http\Middleware\MemberInertia;
 use App\Models\TrainingBatch;
+use App\Models\TrainingMaterial;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -31,6 +33,82 @@ class MemberTrainingTest extends TestCase
         $this->get("/member/training/{$assigned->id}")->assertOk()->assertSee('Panduan');
         $this->get("/member/training/{$assigned->id}/materi/{$file->id}/pdf")->assertOk();
         $this->get("/member/training/{$batch->id}/materi/{$file->id}/pdf")->assertNotFound();
+    }
+
+    public function test_member_can_open_each_module_before_taking_the_final_post_test(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch] = $this->training('Pelatihan dengan modul', $member);
+        $second = $batch->modules()->create(['title' => 'Pelaporan', 'position' => 2]);
+        $first = $batch->modules()->create(['title' => 'Pengenalan', 'position' => 1]);
+        $hidden = $batch->modules()->create(['title' => 'Draf materi', 'position' => 3]);
+        $manual = $batch->materials()->create(['title' => 'Panduan lama', 'position' => 1, 'pdf_path' => 'training/old.pdf']);
+        $example = $batch->materials()->create(['title' => 'Cara lapor', 'position' => 2, 'pdf_path' => 'training/report.pdf', 'training_module_id' => $second->id]);
+        $intro = $batch->materials()->create(['title' => 'Bahaya kerja', 'position' => 3, 'pdf_path' => 'training/intro.pdf', 'training_module_id' => $first->id]);
+        $draft = $batch->materials()->create([
+            'title' => 'Belum diperiksa', 'position' => 4, 'pdf_path' => 'training/draft.pdf',
+            'training_module_id' => $hidden->id, 'status' => TrainingMaterial::PENDING,
+        ]);
+        $batch->questions()->create(['prompt' => 'Pilih jawaban', 'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => 1]);
+
+        $url = "/member/training/{$batch->id}";
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+
+        $this->actingAs($member)->get($url, $headers)->assertOk()
+            ->assertJsonCount(3, 'props.modules')
+            ->assertJsonPath('props.modules.0.title', 'Pengenalan')
+            ->assertJsonPath('props.modules.1.title', 'Pelaporan')
+            ->assertJsonPath('props.modules.2.title', 'Materi umum')
+            ->assertJsonPath('props.modules.2.materials.0.id', $manual->id)
+            ->assertJsonPath('props.selectedId', $intro->id)
+            ->assertJsonPath('props.hasTest', true);
+
+        $this->get("$url?materi={$example->id}", $headers)->assertOk()
+            ->assertJsonPath('props.selectedId', $example->id);
+        $this->get("$url?materi={$draft->id}", $headers)->assertNotFound();
+        $this->get("$url/tes", $headers)->assertOk()->assertJsonPath('props.passScore', 70);
+    }
+
+    public function test_post_test_closes_at_midnight_wib_but_the_material_stays_accessible(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch, $assignment] = $this->training('Pelatihan dengan tenggat', $member);
+        $batch->update(['post_test_due_on' => '2027-01-20']);
+        $question = $batch->questions()->create(['prompt' => 'Pilih jawaban', 'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => 1]);
+        $assignment->attempts()->create(['number' => 1, 'score' => 0, 'answers' => []]);
+        $file = $batch->materials()->create(['title' => 'Panduan', 'pdf_path' => 'training/example.pdf', 'position' => 1]);
+        Storage::fake('local')->put($file->pdf_path, '%PDF-1.7 example');
+        $url = "/member/training/{$batch->id}";
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+
+        $this->travelTo(Carbon::parse('2027-01-20 16:59:59', 'UTC'));
+        $this->actingAs($member)->get("$url/tes", $headers)->assertOk()
+            ->assertJsonPath('props.deadlinePassed', false)
+            ->assertJsonCount(1, 'props.questions');
+
+        $this->travelTo(Carbon::parse('2027-01-20 17:00:00', 'UTC'));
+        $this->get("$url/tes", $headers)->assertOk()
+            ->assertJsonPath('props.deadlinePassed', true)
+            ->assertJsonCount(0, 'props.questions');
+        $this->post("$url/tes", ['answers' => [$question->id => 0]])->assertSessionHasErrors('answers');
+        $this->assertDatabaseCount('training_attempts', 1);
+        $this->get("$url/materi/{$file->id}/pdf")->assertOk();
+        $this->get('/member?status=overdue', $headers)->assertJsonPath('props.trainings.0.status', 'overdue');
+        $this->get('/member?status=failed', $headers)->assertJsonCount(0, 'props.trainings');
+
+        $assignment->forceFill(['post_test_extended_until' => '2027-01-21'])->save();
+        $this->get('/member?status=overdue', $headers)->assertJsonCount(0, 'props.trainings');
+        $this->get("$url/tes", $headers)->assertJsonPath('props.deadlinePassed', false)
+            ->assertJsonPath('props.postTestDue', '21 Januari 2027');
+        $this->post("$url/tes", ['answers' => [$question->id => 0]])->assertRedirect("$url/tes");
+        $this->travelTo(Carbon::parse('2027-01-22', 'UTC'));
+        $this->get('/member?status=passed', $headers)->assertJsonPath('props.trainings.0.status', 'passed');
     }
 
     public function test_score_and_attempt_limit_are_enforced_on_the_server(): void
@@ -131,6 +209,39 @@ class MemberTrainingTest extends TestCase
             ->assertJsonPath('props.trainings.0.id', $failed->id);
         $this->get('/member?status=untaken', $headers)->assertJsonCount(1, 'props.trainings')
             ->assertJsonPath('props.trainings.0.id', $untaken->id);
+    }
+
+    public function test_changed_quiz_rejects_answers_from_an_older_revision(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch, $assignment] = $this->training('Orientasi', $member);
+        $question = $batch->questions()->create([
+            'prompt' => 'Pilih jawaban',
+            'choices' => ['Satu', 'Dua'],
+            'correct_index' => 0,
+            'position' => 1,
+        ]);
+        $url = "/member/training/{$batch->id}/tes";
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+
+        $this->actingAs($member);
+        $revision = $this->get($url, $headers)->json('props.quizRevision');
+        $question->update(['correct_index' => 1]);
+
+        $this->post($url, [
+            'answers' => [$question->id => 0],
+            'quiz_revision' => $revision,
+        ])->assertSessionHasErrors('quiz_revision');
+        $this->assertDatabaseCount('training_attempts', 0);
+
+        $this->post($url, [
+            'answers' => [$question->id => 1],
+            'quiz_revision' => $this->get($url, $headers)->json('props.quizRevision'),
+        ])->assertRedirect($url);
+        $this->assertDatabaseHas('training_attempts', ['training_assignment_id' => $assignment->id, 'score' => 100]);
     }
 
     private function training(string $title, User $member): array

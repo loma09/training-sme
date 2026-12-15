@@ -1,0 +1,60 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${DOCKER_APP_BIND:-127.0.0.1}:${DOCKER_APP_PORT:-8018}:80"
+    environment:
+      APP_NAME: "Training SME"
+      APP_ENV: ${DOCKER_APP_ENV:-production}
+      APP_DEBUG: "false"
+      APP_KEY: "${DOCKER_APP_KEY:?Isi DOCKER_APP_KEY di file .env.docker}"
+      APP_URL: "${DOCKER_APP_URL:-http://127.0.0.1:8018}"
+      APP_LOCALE: id
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: mariadb
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: training_sme
+      DB_USERNAME: training_sme
+      DB_PASSWORD: "${DOCKER_DB_PASSWORD:?Isi DOCKER_DB_PASSWORD di file .env.docker}"
+      FILESYSTEM_DISK: local
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "${DOCKER_SESSION_SECURE_COOKIE:-false}"
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      SESSION_LIFETIME: "30"
+      TRUSTED_PROXIES: "${DOCKER_TRUSTED_PROXIES:-}"
+      MAIL_MAILER: "${DOCKER_MAIL_MAILER:-log}"
+      MAIL_HOST: "${DOCKER_MAIL_HOST:-127.0.0.1}"
+      MAIL_PORT: "${DOCKER_MAIL_PORT:-587}"
+      MAIL_USERNAME: "${DOCKER_MAIL_USERNAME:-}"
+      MAIL_PASSWORD: "${DOCKER_MAIL_PASSWORD:-}"
+      MAIL_FROM_ADDRESS: "${DOCKER_MAIL_FROM:-training@example.com}"
+      TRAINING_DEMO_PASSWORD: "${DOCKER_DEMO_PASSWORD:-}"
+    volumes:
+      - materials:/var/www/html/storage/app/private
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: training_sme
+      MARIADB_USER: training_sme
+      MARIADB_PASSWORD: "${DOCKER_DB_PASSWORD:?Isi DOCKER_DB_PASSWORD di file .env.docker}"
+      MARIADB_ROOT_PASSWORD: "${DOCKER_DB_ROOT_PASSWORD:?Isi DOCKER_DB_ROOT_PASSWORD di file .env.docker}"
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+volumes:
+  materials:
+  database:
