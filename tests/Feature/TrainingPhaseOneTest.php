@@ -42,7 +42,7 @@ class TrainingPhaseOneTest extends TestCase
         $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
         $batch->syncAssignments([['sme_id' => $sme->id, 'member_id' => $this->employee(TrainingRole::Member)->id]]);
         $this->assertFalse(Gate::forUser($sme)->allows('submitMaterials', $batch));
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         $page = Livewire::test(SmeAttendance::class, ['record' => $batch->id]);
 
         for ($number = 1; $number <= 3; $number++) {
@@ -78,7 +78,7 @@ class TrainingPhaseOneTest extends TestCase
         $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
         $assignment = $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $member->id]);
         $assignment->attempts()->create(['number' => 1, 'score' => 71, 'answers' => []]);
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         $workbook = app(TrainingTransitionWorkbook::class);
 
         $invalid = $this->spreadsheet([[$member->email, 'Hadir', 85], ['other@example.test', 'Hadir', 90]]);
@@ -143,7 +143,7 @@ class TrainingPhaseOneTest extends TestCase
         Notification::assertSentTo($sme, TrainingAssignedNotification::class);
         Notification::assertSentTo($member, TrainingAssignedNotification::class);
 
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         $session = $batch->smeSessions()->sole();
 
         Livewire::test(SmeAttendance::class, ['record' => $batch->id])
@@ -160,7 +160,7 @@ class TrainingPhaseOneTest extends TestCase
 
         $session->nextSession->update(['status' => SmeTrainingSession::ATTENDED]);
 
-        $this->actingAs($sme, 'admin');
+        $this->actingAs($sme, 'web');
         $pdf = UploadedFile::fake()->createWithContent('materi.pdf', '%PDF-1.4 test');
 
         Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
@@ -173,7 +173,7 @@ class TrainingPhaseOneTest extends TestCase
         Notification::assertSentTo($hr, MaterialSubmittedNotification::class);
 
         $material = $batch->materials()->sole();
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
 
         Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
             ->callAction(TestAction::make('rejectMaterial')->table($material), [
@@ -191,11 +191,11 @@ class TrainingPhaseOneTest extends TestCase
         $superAdmin = $this->employee(TrainingRole::SuperAdmin);
         $hr = $this->employee(TrainingRole::HrAdmin);
 
-        $this->actingAs($hr, 'admin')
+        $this->actingAs($hr, 'web')
             ->get(route('admin.users.template'))
             ->assertForbidden();
 
-        $this->actingAs($superAdmin, 'admin')
+        $this->actingAs($superAdmin, 'web')
             ->get(route('admin.users.template'))
             ->assertDownload('template-master-karyawan.xlsx');
 
@@ -230,6 +230,8 @@ class TrainingPhaseOneTest extends TestCase
         $member = User::query()->where('email', 'andi@example.test')->sole();
 
         $this->assertSame(TrainingRole::Manager, $manager->role);
+        $this->assertTrue($member->must_change_password);
+        $this->assertFalse($manager->must_change_password);
         $this->assertSame($manager->id, $member->manager_id);
         $this->assertSame('Produksi', $member->department->name);
         $this->assertSame('Line A', $member->team->name);
@@ -241,9 +243,9 @@ class TrainingPhaseOneTest extends TestCase
 
         foreach ([TrainingRole::HrAdmin, TrainingRole::Sme] as $role) {
             $user = $this->employee($role);
-            $this->actingAs($user, 'admin');
+            $this->actingAs($user, 'web');
 
-            $this->get('/admin')->assertOk();
+            $this->get('/member/kelola')->assertOk();
 
             Livewire::test(PhaseStatus::class)
                 ->assertOk()
@@ -259,14 +261,14 @@ class TrainingPhaseOneTest extends TestCase
         $member = $this->employee(TrainingRole::Member);
         $hr = $this->employee(TrainingRole::HrAdmin);
 
-        $this->assertTrue($hr->canAccessPanel(Filament::getPanel('admin')));
+        $this->assertTrue($hr->canAccessPanel(Filament::getPanel('workspace')));
 
         $member->deactivated_at = now();
         $member->save();
         $hr->deactivated_at = now();
         $hr->save();
 
-        $this->assertFalse($hr->canAccessPanel(Filament::getPanel('admin')));
+        $this->assertFalse($hr->canAccessPanel(Filament::getPanel('workspace')));
         $this->from('/member/login')
             ->post('/member/login', ['email' => $member->email, 'password' => 'password'])
             ->assertSessionHasErrors('email');
@@ -283,7 +285,7 @@ class TrainingPhaseOneTest extends TestCase
         $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
         $batch->syncAssignments([['sme_id' => $sme->id, 'member_id' => $this->employee(TrainingRole::Member)->id]]);
         $session = $batch->smeSessions()->sole();
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
 
         $page = Livewire::test(SmeAttendance::class, ['record' => $batch->id]);
         $page->assertActionHidden(TestAction::make('correctAttendance')->table($session));
@@ -309,7 +311,7 @@ class TrainingPhaseOneTest extends TestCase
     {
         $superAdmin = $this->employee(TrainingRole::SuperAdmin);
         $other = $this->employee(TrainingRole::Member);
-        $this->actingAs($superAdmin, 'admin');
+        $this->actingAs($superAdmin, 'web');
         $workbook = app(EmployeeDirectoryWorkbook::class);
 
         $cases = [

@@ -10,6 +10,16 @@ enum TrainingRole: string
     case Member = 'member';
     case Manager = 'manager';
 
+    public static function learnerRoles(): array
+    {
+        return [self::Member, self::HrAdmin, self::Sme];
+    }
+
+    public function canManageTraining(): bool
+    {
+        return in_array($this, [self::HrAdmin, self::Sme], true);
+    }
+
     public function label(): string
     {
         return match ($this) {

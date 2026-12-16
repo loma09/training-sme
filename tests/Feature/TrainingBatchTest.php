@@ -157,12 +157,12 @@ class TrainingBatchTest extends TestCase
         ]);
         $module = $batch->modules()->create(['title' => 'Pengenalan', 'position' => 1]);
         $pdf = file_get_contents(database_path('fixtures/member-demo/pengantar.pdf'));
-        $pageUrl = "/admin/batch-training/{$batch->id}/materi";
+        $pageUrl = "/member/kelola/batch-training/{$batch->id}/materi";
         $this->withoutVite();
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($otherSme, 'admin')->get($pageUrl)->assertNotFound();
-        $this->actingAs($sme, 'admin');
+        $this->actingAs($otherSme, 'web')->get($pageUrl)->assertNotFound();
+        $this->actingAs($sme, 'web');
         $page = Livewire::test(TrainingMaterials::class, ['record' => $batch->id]);
 
         $page->callAction(TestAction::make('addMaterial')->table(), [
@@ -180,7 +180,7 @@ class TrainingBatchTest extends TestCase
         $fileUrl = "/member/training/{$batch->id}/materi/{$material->id}/pdf";
 
         $this->actingAs($member, 'web')->get($fileUrl)->assertNotFound();
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         $this->get(route('admin.materials.preview', [$batch, $material->id]))->assertOk();
         Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
             ->assertActionHidden(TestAction::make('addMaterial')->table())
@@ -193,7 +193,7 @@ class TrainingBatchTest extends TestCase
         $this->assertSame('Tambahkan langkah pemeriksaan.', $material->review_note);
         $oldToken = $material->submission_token;
 
-        $this->actingAs($sme, 'admin');
+        $this->actingAs($sme, 'web');
         Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
             ->callAction(TestAction::make('editMaterial')->table($material), [
                 'title' => 'Panduan revisi',
@@ -215,7 +215,7 @@ class TrainingBatchTest extends TestCase
             'pdf_path' => $previous,
         ]);
 
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
             ->callAction(TestAction::make('approveMaterial')->table($material), [
                 'submission_token' => $oldToken,
@@ -260,10 +260,38 @@ class TrainingBatchTest extends TestCase
 
         $this->assertSame($module->id, $material->refresh()->training_module_id);
         $this->assertSame(TrainingMaterial::APPROVED, $material->status);
-        $url = "/admin/batch-training/{$batch->id}/modul";
+        $url = "/member/kelola/batch-training/{$batch->id}/modul";
         $sme = $this->user(TrainingRole::Sme);
         $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
-        $this->actingAs($sme, 'admin')->get($url)->assertForbidden();
+        $this->actingAs($sme, 'web')->get($url)->assertForbidden();
+    }
+
+    public function test_hr_and_sme_can_participate_when_assigned_to_another_sme(): void
+    {
+        $this->withoutVite();
+        $this->usePanel(TrainingRole::HrAdmin);
+        $mentor = $this->user(TrainingRole::Sme);
+        $staff = [$this->user(TrainingRole::HrAdmin), $this->user(TrainingRole::Sme)];
+        Repeater::fake();
+
+        Livewire::test(CreateTrainingBatch::class)
+            ->fillForm([
+                'title' => 'Orientasi pegawai',
+                'scheduled_on' => today()->addDay()->toDateString(),
+                'assignments' => array_map(fn (User $user): array => [
+                    'member_id' => $user->id, 'sme_id' => $mentor->id,
+                ], $staff),
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $batch = TrainingBatch::query()->sole();
+        $url = route('member.materials', $batch);
+
+        foreach ($staff as $learner) {
+            $this->actingAs($learner, 'web')->get($url)->assertOk();
+        }
+
+        $this->actingAs($mentor, 'web')->get($url)->assertNotFound();
     }
 
     public function test_hr_can_create_and_edit_questions_with_one_answer_key(): void
@@ -304,7 +332,7 @@ class TrainingBatchTest extends TestCase
     private function usePanel(TrainingRole $role): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($this->user($role), 'admin');
+        $this->actingAs($this->user($role), 'web');
     }
 
     private function user(TrainingRole $role): User

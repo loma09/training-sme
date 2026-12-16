@@ -224,6 +224,7 @@ class MemberTrainingController extends Controller
             'title' => $batch->title,
             'description' => $batch->description,
             'scheduled' => $batch->scheduled_on->locale('id')->translatedFormat('j F Y'),
+            'scheduledDate' => $batch->scheduled_on->toDateString(),
             'materialsCount' => $batch->materials_count,
             'href' => route('member.materials', $batch),
             'testHref' => route('member.test', $batch),

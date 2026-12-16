@@ -45,7 +45,7 @@ class TrainingAssignedNotification extends Notification
 
         return $mail->action(
             $isSme ? 'Buka Panel Admin' : 'Buka Portal Member',
-            $isSme ? url('/admin') : route('member.materials', $this->batch),
+            $isSme ? route('filament.workspace.resources.batch-training.index') : route('member.materials', $this->batch),
         );
     }
 }

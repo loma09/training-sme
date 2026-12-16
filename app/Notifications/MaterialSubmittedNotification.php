@@ -32,6 +32,6 @@ class MaterialSubmittedNotification extends Notification
             ->greeting("Halo {$notifiable->name},")
             ->line("SME {$actionText} materi \"{$this->material->title}\" (versi {$this->material->version}) pada batch \"{$this->batch->title}\".")
             ->line('Silakan tinjau materi tersebut untuk menyetujui atau memberikan catatan revisi.')
-            ->action('Tinjau Materi', url('/admin'));
+            ->action('Tinjau Materi', route('filament.workspace.resources.batch-training.index'));
     }
 }

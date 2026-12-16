@@ -1,5 +1,5 @@
-import { Link, router } from '@inertiajs/react';
-import { Suspense, lazy, useState } from 'react';
+import { Link } from '@inertiajs/react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import Shell from '../Shell';
 
 const Cover = lazy(() => import('../PdfCover'));
@@ -11,26 +11,82 @@ const statusLabels = {
     overdue: 'Terlambat',
 };
 
-const statusFilters = [
-    { value: 'all', label: 'Semua' },
+const statusOptions = [
     { value: 'untaken', label: 'Belum tes' },
     { value: 'failed', label: 'Belum lulus' },
     { value: 'passed', label: 'Lulus' },
     { value: 'overdue', label: 'Terlambat' },
 ];
 
+const sortOptions = [
+    { value: 'newest', label: 'Terbaru' },
+    { value: 'oldest', label: 'Terlama' },
+];
+
 export default function Library({ trainings, featuredId, cover, pagination, filters }) {
     const [query, setQuery] = useState('');
-    const featured = trainings.find((batch) => batch.id === featuredId);
-    const visible = trainings.filter((batch) =>
-        batch.title.toLocaleLowerCase('id').includes(query.trim().toLocaleLowerCase('id')),
+    const [selectedStatuses, setSelectedStatuses] = useState(() =>
+        filters.status && filters.status !== 'all' ? [filters.status] : [],
     );
-    const filtered = filters.status !== 'all';
-    const passedCount = trainings.filter((batch) => batch.status === 'passed').length;
+    const [sort, setSort] = useState(() => (filters.sort === 'oldest' ? 'oldest' : 'newest'));
+    const [menuOpen, setMenuOpen] = useState(false);
+    const dropdownRef = useRef(null);
 
-    function changeFilter(name, value) {
-        router.get('/member', { ...filters, [name]: value }, { preserveScroll: true, preserveState: true, replace: true });
+    useEffect(() => {
+        if (!menuOpen) return;
+
+        function handlePointerDown(event) {
+            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+                setMenuOpen(false);
+            }
+        }
+
+        function handleKeyDown(event) {
+            if (event.key === 'Escape') {
+                setMenuOpen(false);
+            }
+        }
+
+        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [menuOpen]);
+
+    function toggleStatus(value) {
+        setSelectedStatuses((prev) =>
+            prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
+        );
     }
+
+    function resetFilters() {
+        setSelectedStatuses([]);
+        setSort('newest');
+    }
+
+    const featured = trainings.find((batch) => batch.id === featuredId);
+    const normalizedQuery = query.trim().toLocaleLowerCase('id');
+    const visible = trainings
+        .filter((batch) => {
+            if (selectedStatuses.length > 0 && !selectedStatuses.includes(batch.status)) {
+                return false;
+            }
+            if (normalizedQuery && !batch.title.toLocaleLowerCase('id').includes(normalizedQuery)) {
+                return false;
+            }
+            return true;
+        })
+        .sort((a, b) => {
+            const dateCompare = (a.scheduledDate || '').localeCompare(b.scheduledDate || '');
+            const diff = dateCompare !== 0 ? dateCompare : a.id - b.id;
+            return sort === 'oldest' ? diff : -diff;
+        });
+
+    const filtered = selectedStatuses.length > 0;
+    const activeFilterCount = selectedStatuses.length + (sort === 'oldest' ? 1 : 0);
+    const passedCount = trainings.filter((batch) => batch.status === 'passed').length;
 
     return (
         <Shell title="Training Saya" className="library">
@@ -41,13 +97,13 @@ export default function Library({ trainings, featuredId, cover, pagination, filt
                 </div>
                 <div className="library-stats">
                     <span className="stat-chip">
-                        <strong>{pagination.total}</strong>
-                        <span>{filtered ? 'sesuai filter' : 'ditugaskan'}</span>
+                        <strong>{filtered || normalizedQuery ? visible.length : pagination.total}</strong>
+                        <span>{filtered || normalizedQuery ? 'sesuai filter' : 'ditugaskan'}</span>
                     </span>
                     {!filtered && trainings.length > 0 && (
                         <span className="stat-chip is-passed">
                             <strong>{passedCount}</strong>
-                            <span>lulus di halaman ini</span>
+                            <span>materi sudah lulus</span>
                         </span>
                     )}
                 </div>
@@ -84,29 +140,65 @@ export default function Library({ trainings, featuredId, cover, pagination, filt
                     <h2 id="list-title">Daftar training</h2>
 
                     <div className="toolbar-controls">
-                        <div className="status-pills" role="group" aria-label="Filter status training">
-                            {statusFilters.map((item) => (
-                                <button
-                                    key={item.value}
-                                    type="button"
-                                    className="status-pill-btn"
-                                    aria-pressed={filters.status === item.value}
-                                    onClick={() => changeFilter('status', item.value)}
-                                >
-                                    {item.label}
-                                </button>
-                            ))}
-                        </div>
+                        <div className="filter-dropdown" ref={dropdownRef}>
+                            <button
+                                type="button"
+                                className={'filter-trigger' + (activeFilterCount > 0 ? ' has-active' : '')}
+                                aria-expanded={menuOpen}
+                                aria-haspopup="dialog"
+                                onClick={() => setMenuOpen((open) => !open)}
+                            >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                                </svg>
+                                <span>Filter &amp; Urutan</span>
+                                {activeFilterCount > 0 && <span className="filter-badge">{activeFilterCount}</span>}
+                                <svg className={'filter-chevron' + (menuOpen ? ' is-open' : '')} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
 
-                        <select
-                            aria-label="Urutan daftar training"
-                            className="sort-select"
-                            value={filters.sort}
-                            onChange={(event) => changeFilter('sort', event.target.value)}
-                        >
-                            <option value="newest">Terbaru</option>
-                            <option value="oldest">Terlama</option>
-                        </select>
+                            {menuOpen && (
+                                <div className="filter-panel" role="dialog" aria-label="Filter status dan urutan">
+                                    <div className="filter-group">
+                                        <p className="filter-group-title">Status training</p>
+                                        {statusOptions.map((item) => (
+                                            <label key={item.value} className="filter-check">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedStatuses.includes(item.value)}
+                                                    onChange={() => toggleStatus(item.value)}
+                                                />
+                                                <span>{item.label}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+
+                                    <div className="filter-group">
+                                        <p className="filter-group-title">Urutan</p>
+                                        {sortOptions.map((item) => (
+                                            <label key={item.value} className="filter-check">
+                                                <input
+                                                    type="radio"
+                                                    name="training-sort"
+                                                    checked={sort === item.value}
+                                                    onChange={() => setSort(item.value)}
+                                                />
+                                                <span>{item.label}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+
+                                    {activeFilterCount > 0 && (
+                                        <div className="filter-panel-foot">
+                                            <button type="button" className="filter-reset" onClick={resetFilters}>
+                                                Reset filter
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
 
                         {(trainings.length > 1 || query) && (
                             <div className="search-wrap">
@@ -126,6 +218,35 @@ export default function Library({ trainings, featuredId, cover, pagination, filt
                         )}
                     </div>
                 </header>
+
+                {activeFilterCount > 0 && (
+                    <div className="active-filters" aria-label="Filter aktif">
+                        {selectedStatuses.map((status) => (
+                            <button
+                                key={status}
+                                type="button"
+                                className="filter-chip"
+                                onClick={() => toggleStatus(status)}
+                            >
+                                <span>{statusLabels[status]}</span>
+                                <span aria-hidden="true">×</span>
+                            </button>
+                        ))}
+                        {sort === 'oldest' && (
+                            <button
+                                type="button"
+                                className="filter-chip"
+                                onClick={() => setSort('newest')}
+                            >
+                                <span>Terlama</span>
+                                <span aria-hidden="true">×</span>
+                            </button>
+                        )}
+                        <button type="button" className="filter-clear-link" onClick={resetFilters}>
+                            Hapus semua
+                        </button>
+                    </div>
+                )}
 
                 {visible.length ? (
                     <ul className="training-grid">
@@ -179,10 +300,10 @@ export default function Library({ trainings, featuredId, cover, pagination, filt
                     </ul>
                 ) : (
                     <p className="empty">
-                        {query
+                        {normalizedQuery
                             ? 'Tidak ada training yang cocok dengan pencarian.'
                             : filtered
-                                ? 'Tidak ada training dengan status ini.'
+                                ? 'Tidak ada training yang sesuai dengan filter.'
                                 : 'Belum ada training yang ditugaskan kepadamu.'}
                     </p>
                 )}

@@ -81,28 +81,28 @@ class TrainingBatchResource extends Resource
                         ->reorderable(false)
                         ->columns(2)
                         ->schema([
-                            self::assignee('member_id', 'Member', TrainingRole::Member)
+                            self::assignee('member_id', 'Peserta', TrainingRole::learnerRoles())
                                 ->distinct()
                                 ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
-                            self::assignee('sme_id', 'SME pendamping', TrainingRole::Sme),
+                            self::assignee('sme_id', 'SME pendamping', [TrainingRole::Sme]),
                         ]),
                 ]),
         ]);
     }
 
-    private static function assignee(string $name, string $label, TrainingRole $role): Select
+    private static function assignee(string $name, string $label, array $roles): Select
     {
         return Select::make($name)
             ->label($label)
             ->searchable()
             ->required()
             ->options(fn () => User::query()
-                ->where('role', $role->value)
+                ->whereIn('role', array_column($roles, 'value'))
                 ->orderBy('name')
                 ->get(['id', 'name', 'email'])
                 ->mapWithKeys(fn (User $user) => [$user->id => "$user->name ($user->email)"])
                 ->all())
-            ->rules([Rule::exists('users', 'id')->where('role', $role->value)])
+            ->rules([Rule::exists('users', 'id')->whereIn('role', array_column($roles, 'value'))])
             ->validationMessages([
                 'exists' => 'Pilih akun dengan peran yang sesuai.',
                 'in' => 'Pilih akun dengan peran yang sesuai.',

@@ -36,8 +36,8 @@ class TrainingAdministrationTest extends TestCase
         $passed->attempts()->create(['number' => 2, 'score' => 70, 'answers' => []]);
         $failed->attempts()->create(['number' => 1, 'score' => 60, 'answers' => []]);
 
-        $this->actingAs($sme, 'admin')->get("/admin/batch-training/{$batch->id}/hasil")->assertForbidden();
-        $this->actingAs($hr, 'admin')->get("/admin/batch-training/{$batch->id}/hasil")->assertOk();
+        $this->actingAs($sme, 'web')->get("/member/kelola/batch-training/{$batch->id}/hasil")->assertForbidden();
+        $this->actingAs($hr, 'web')->get("/member/kelola/batch-training/{$batch->id}/hasil")->assertOk();
 
         Livewire::test(TrainingResults::class, ['record' => $batch->id])
             ->assertCanSeeTableRecords([$passed, $failed, $untaken])
@@ -56,11 +56,11 @@ class TrainingAdministrationTest extends TestCase
         $member = $batch->assignments()->create(['member_id' => $this->employee()->id, 'sme_id' => $sme->id]);
         $other = $batch->assignments()->create(['member_id' => $this->employee()->id, 'sme_id' => $sme->id]);
         $action = TestAction::make('extendDeadline')->table($member);
-        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'admin');
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
         Livewire::test(TrainingResults::class, ['record' => $batch->id])->assertActionHidden($action);
 
         $hr = $this->employee(TrainingRole::HrAdmin);
-        $this->actingAs($hr, 'admin');
+        $this->actingAs($hr, 'web');
         $page = Livewire::test(TrainingResults::class, ['record' => $batch->id])
             ->filterTable('test_status', 'overdue')
             ->assertCanSeeTableRecords([$member, $other]);
@@ -78,12 +78,23 @@ class TrainingAdministrationTest extends TestCase
         $this->assertSame('Peserta bertugas di luar lokasi.', $entry->after['post_test_extension_reason']);
     }
 
+    public function test_only_super_admin_can_visit_backup_page_and_download_route(): void
+    {
+        $this->withoutVite();
+        $this->actingAs($this->employee(TrainingRole::HrAdmin), 'web');
+        $this->get('/admin/backup')->assertForbidden();
+        $this->get(route('admin.backups.download'))->assertForbidden();
+
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
+        $this->get('/admin/backup')->assertOk()->assertSee('Backup terakhir');
+    }
+
     public function test_hr_reads_accounts_and_super_admin_manages_them(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs($this->employee(TrainingRole::HrAdmin), 'admin');
+        $this->actingAs($this->employee(TrainingRole::HrAdmin), 'web');
         Livewire::test(ListUsers::class)->assertActionHidden('create');
-        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'admin');
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
         $department = Department::create(['name' => 'Produksi']);
         $otherDepartment = Department::create(['name' => 'Logistik']);
         $team = Team::create(['name' => 'Shift pagi', 'department_id' => $department->id]);

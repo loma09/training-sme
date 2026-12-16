@@ -5,7 +5,7 @@ FROM php:8.3-apache-bookworm AS backend
 WORKDIR /var/www/html
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libicu-dev libzip-dev unzip \
+    && apt-get install -y --no-install-recommends libicu-dev libzip-dev mariadb-client unzip \
     && docker-php-ext-install -j"$(nproc)" intl pdo_mysql zip \
     && a2enmod rewrite \
     && sed -i 's|DocumentRoot /var/www/html|DocumentRoot /var/www/html/public|' /etc/apache2/sites-available/000-default.conf \
@@ -23,7 +23,7 @@ RUN printf '%s\n' 'upload_max_filesize=10M' 'post_max_size=12M' 'max_execution_t
 COPY --from=composer-bin /usr/bin/composer /usr/local/bin/composer
 COPY . .
 
-RUN mkdir -p bootstrap/cache storage/app/private storage/framework/cache/data \
+RUN mkdir -p bootstrap/cache storage/app/private storage/app/backups storage/framework/cache/data \
         storage/framework/sessions storage/framework/views storage/logs \
     && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader \
     && php artisan filament:assets --no-interaction \

@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Brand } from '../Shell';
 
 export default function Login() {
@@ -16,8 +16,7 @@ export default function Login() {
                 <section className="login-content">
                     <Brand />
                     <div className="login-heading">
-                        <h1>Masuk ke portal belajar</h1>
-                        <p>Gunakan akun karyawan Otsuka untuk membuka materi dan post-test Anda.</p>
+                        <h1>Masuk ke Training SME</h1>
                     </div>
                     <form onSubmit={(event) => { event.preventDefault(); form.post('/member/login', { onFinish: () => form.reset('password') }); }}>
                         <label htmlFor="email">Alamat email</label>
@@ -54,14 +53,10 @@ export default function Login() {
                             {form.processing ? 'Memeriksa…' : 'Masuk'}
                         </button>
                     </form>
-                    <div className="login-footer-link">
-                        <span>HR atau SME pendamping?</span>
-                        <a href="/admin/login">Buka Panel Admin</a>
-                    </div>
+                    <div className="login-footer-link"><Link href="/member/lupa-kata-sandi">Lupa kata sandi?</Link></div>
                 </section>
                 <aside className="login-note">
                     <strong>Training SME<br />Otsuka</strong>
-                    <p>Materi pelatihan terverifikasi HR dan evaluasi pemahaman dalam satu tempat.</p>
                 </aside>
             </main>
         </>

@@ -32,7 +32,7 @@ class PhaseStatus extends Page
                 'status' => 'Tersedia',
                 'badge' => 'success',
                 'items' => [
-                    'Login peran HR Admin, SME, Member, dan Super Admin dengan hak akses berbasis Policy (peran Atasan aktif di Fase 3)',
+                    'Login bersama untuk HR Admin, SME, Member, dan Super Admin. HR serta SME dapat belajar sebagai peserta ketika ditugaskan.',
                     'Master karyawan (termasuk impor Excel sekali jalan), departemen, tim, dan kategori training',
                     'Batch training (trainer, lokasi, kategori) dan penugasan SME beserta member',
                     'Kehadiran SME, jadwal ulang maksimal 2 kali dengan riwayat percobaan, dan ekspor Excel',

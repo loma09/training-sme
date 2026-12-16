@@ -31,6 +31,6 @@ class SmeRescheduledNotification extends Notification
             ->greeting("Halo {$notifiable->name},")
             ->line("HR telah menetapkan jadwal ulang ke-{$this->session->number} untuk batch training \"{$this->batch->title}\".")
             ->line("Tanggal baru: {$date}")
-            ->action('Lihat Kehadiran SME', url('/admin'));
+            ->action('Lihat Kehadiran SME', route('filament.workspace.resources.batch-training.index'));
     }
 }

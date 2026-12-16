@@ -7,14 +7,89 @@ use App\Http\Middleware\MemberInertia;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
 use App\Models\User;
+use App\Notifications\MemberPasswordResetLink;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class MemberTrainingTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_a_member_must_replace_the_temporary_password_before_accessing_training(): void
+    {
+        $this->withoutVite();
+        $member = $this->user(TrainingRole::Member);
+        $temporary = 'Awal!acak-untuk-member-01';
+        $replacement = 'Latihan!12';
+        $member->setEmployeePassword($temporary);
+        $member->save();
+        [$batch] = $this->training('Orientasi', $member);
+        $setup = route('member.password.setup');
+
+        $this->post('/member/login', ['email' => $member->email, 'password' => $temporary])->assertRedirect($setup);
+        $this->get('/member')->assertRedirect($setup);
+        $this->get(route('member.materials', $batch))->assertRedirect($setup);
+        $this->post(route('member.submit', $batch))->assertRedirect($setup);
+        $this->get($setup)->assertOk()->assertSee('PasswordSetup');
+        $this->from($setup)->post($setup, ['password' => $temporary, 'password_confirmation' => $temporary])
+            ->assertSessionHasErrors('password');
+        $this->post($setup, ['password' => 'Latihan!1', 'password_confirmation' => 'Latihan!1'])
+            ->assertSessionHasErrors('password');
+        foreach (['latihan!12', 'Latihan!ab', 'Latihan 12'] as $invalid) {
+            $this->post($setup, ['password' => $invalid, 'password_confirmation' => $invalid])
+                ->assertSessionHasErrors('password');
+        }
+        $this->post($setup, ['password' => $replacement, 'password_confirmation' => $replacement])
+            ->assertRedirect('/member');
+
+        $this->assertFalse($member->refresh()->must_change_password);
+        $this->get('/member')->assertOk();
+        $this->post('/member/logout');
+        $this->post('/member/login', ['email' => $member->email, 'password' => $temporary])->assertSessionHasErrors('email');
+        $this->post('/member/login', ['email' => $member->email, 'password' => $replacement])->assertRedirect('/member');
+        $this->get($setup)->assertRedirect('/member');
+    }
+
+    public function test_only_active_members_receive_a_single_use_password_reset_link(): void
+    {
+        config(['mail.default' => 'array']);
+        Notification::fake();
+        $member = $this->user(TrainingRole::Member);
+        $member->setEmployeePassword('Kata-sandi-awal-mail-uji');
+        $member->save();
+        $admin = $this->user(TrainingRole::SuperAdmin);
+        $inactive = $this->user(TrainingRole::Member);
+        $inactive->forceFill(['deactivated_at' => now()])->save();
+        $requestUrl = route('member.recovery.request');
+
+        foreach ([$member->email, $admin->email, $inactive->email, 'unknown@example.test'] as $email) {
+            $this->post($requestUrl, compact('email'))->assertRedirect($requestUrl)->assertSessionHas('reset_requested');
+        }
+
+        $type = MemberPasswordResetLink::class;
+        Notification::assertSentToTimes($member, $type, 1);
+        Notification::assertCount(1);
+        $notification = Notification::sent($member, $type)->sole();
+        $form = [
+            'email' => $member->email,
+            'token' => $notification->token,
+            'password' => 'Belajar#12',
+            'password_confirmation' => 'Belajar#12',
+        ];
+
+        $url = route('member.recovery.update');
+        $this->post($url, array_replace($form, ['password' => 'Belajar#1', 'password_confirmation' => 'Belajar#1']))
+            ->assertSessionHasErrors('password');
+        $this->post($url, array_replace($form, ['password' => 'Belajar 12', 'password_confirmation' => 'Belajar 12']))
+            ->assertSessionHasErrors('password');
+        $this->post($url, $form)->assertRedirect(route('login'));
+        $this->assertFalse($member->refresh()->must_change_password);
+        $this->post($url, $form)->assertSessionHasErrors('email');
+        $this->post('/member/login', ['email' => $member->email, 'password' => $form['password']])->assertRedirect('/member');
+    }
 
     public function test_members_can_open_only_the_training_and_files_assigned_to_them(): void
     {

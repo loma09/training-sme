@@ -13,6 +13,7 @@ public/js/filament
 bootstrap/cache/*.php
 database/*.sqlite*
 storage/app/private
+storage/app/backups
 storage/app/public
 storage/framework
 storage/logs

@@ -29,7 +29,7 @@ class EmployeeDirectoryWorkbook
             $usersByEmail = [];
 
             foreach ($rows as $email => $row) {
-                $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+                $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
                 $isNew = $user === null;
 
                 if ($isNew && $row['password'] === null) {
@@ -84,7 +84,7 @@ class EmployeeDirectoryWorkbook
                 $user->role = $row['role'];
 
                 if ($row['password'] !== null) {
-                    $user->password = $row['password'];
+                    $user->setEmployeePassword($row['password']);
                 }
 
                 if (! $user->exists || $user->isDirty()) {
@@ -217,7 +217,7 @@ class EmployeeDirectoryWorkbook
                         throw new InvalidArgumentException("Baris $line: format email atasan tidak valid.");
                     }
 
-                    if ($password !== null && (mb_strlen($password) < 12 || mb_strlen($password) > 72)) {
+                    if ($password !== null && (mb_strlen($password) < 12 || strlen($password) > 72 || str_contains($password, "\0"))) {
                         throw new InvalidArgumentException("Baris $line: kata sandi awal 12–72 karakter.");
                     }
 

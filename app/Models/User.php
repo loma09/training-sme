@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 
 #[Fillable(['name', 'email', 'password', 'employee_number', 'department_id', 'team_id', 'manager_id'])]
 #[Hidden(['password', 'remember_token'])]
@@ -22,9 +23,17 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $panel->getId() === 'admin'
-            && $this->deactivated_at === null
-            && in_array($this->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin, TrainingRole::Sme], true);
+        return $this->deactivated_at === null && match ($panel->getId()) {
+            'admin' => $this->role === TrainingRole::SuperAdmin,
+            'workspace' => $this->role?->canManageTraining() === true,
+            default => false,
+        };
+    }
+
+    public function setEmployeePassword(string $password): void
+    {
+        $this->password = Hash::make($password);
+        $this->must_change_password = in_array($this->role, TrainingRole::learnerRoles(), true);
     }
 
     public function department(): BelongsTo
@@ -53,6 +62,7 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
             'role' => TrainingRole::class,
         ];
     }

@@ -34,6 +34,7 @@ services:
       TRAINING_DEMO_PASSWORD: "${DOCKER_DEMO_PASSWORD:-}"
     volumes:
       - materials:/var/www/html/storage/app/private
+      - backups:/var/www/html/storage/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -57,4 +58,5 @@ services:
 
 volumes:
   materials:
+  backups:
   database:

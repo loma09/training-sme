@@ -44,7 +44,7 @@ class DemoAccessTest extends TestCase
         $this->get('/admin')->assertRedirect('/admin/login');
     }
 
-    public function test_member_session_does_not_skip_the_admin_login(): void
+    public function test_member_session_cannot_open_the_it_panel(): void
     {
         $member = User::factory()->make();
         $member->role = TrainingRole::Member;
@@ -52,9 +52,9 @@ class DemoAccessTest extends TestCase
 
         $this->actingAs($member, 'web')
             ->get('/admin/login')
-            ->assertOk();
+            ->assertRedirect('/member/login');
 
-        $this->get('/admin')->assertRedirect('/admin/login');
+        $this->get('/admin')->assertForbidden();
     }
 
     #[DataProvider('panelAccessByRole')]
@@ -64,15 +64,40 @@ class DemoAccessTest extends TestCase
         $user->role = TrainingRole::from($role);
         $user->save();
 
-        $this->actingAs($user, 'admin')->get('/admin')->assertStatus($status);
+        $this->actingAs($user, 'web')->get('/admin')->assertStatus($status);
+    }
+
+    public function test_common_login_routes_it_and_opens_staff_workspace_without_another_login(): void
+    {
+        $this->withoutVite();
+        $hr = User::factory()->make();
+        $hr->role = TrainingRole::HrAdmin;
+        $hr->save();
+
+        $this->post('/member/login', ['email' => $hr->email, 'password' => 'password'])->assertRedirect('/member');
+        $this->get('/member')->assertOk()->assertInertia(fn ($page) => $page
+            ->component('Library', false)
+            ->where('trainingWorkspace', route('filament.workspace.resources.batch-training.index')));
+        $this->get('/member/kelola/batch-training')->assertOk();
+        $this->get('/admin')->assertForbidden();
+        $this->post('/member/logout')->assertRedirect('/member/login');
+
+        $it = User::factory()->make();
+        $it->role = TrainingRole::SuperAdmin;
+        $it->save();
+        $this->post('/member/login', ['email' => $it->email, 'password' => 'password'], ['X-Inertia' => 'true'])
+            ->assertStatus(409)
+            ->assertHeader('X-Inertia-Location', route('filament.admin.pages.dashboard'));
+        $this->get('/admin')->assertOk();
+        $this->get('/member/kelola/batch-training')->assertForbidden();
     }
 
     public static function panelAccessByRole(): array
     {
         return [
             'super admin' => ['super_admin', 200],
-            'HR admin' => ['hr_admin', 200],
-            'SME' => ['sme', 200],
+            'HR admin' => ['hr_admin', 403],
+            'SME' => ['sme', 403],
             'member' => ['member', 403],
             'manager' => ['manager', 403],
         ];

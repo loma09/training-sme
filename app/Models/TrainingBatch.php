@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 #[Fillable(['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location'])]
@@ -59,6 +60,12 @@ class TrainingBatch extends Model
 
     public function syncAssignments(array $assignments): void
     {
+        if (array_intersect(array_column($assignments, 'sme_id'), array_column($assignments, 'member_id')) !== []) {
+            throw ValidationException::withMessages([
+                'data.assignments' => 'SME pendamping tidak bisa menjadi peserta di batch yang sama.',
+            ]);
+        }
+
         $existingSmeIds = $this->assignments()->pluck('sme_id')->unique()->all();
         $newMemberIds = [];
         $newSmeIds = [];

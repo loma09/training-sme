@@ -39,6 +39,6 @@ class MaterialReviewedNotification extends Notification
             $mail->line("Catatan HR: {$this->material->review_note}");
         }
 
-        return $mail->action('Buka Daftar Materi', url('/admin'));
+        return $mail->action('Buka Daftar Materi', route('filament.workspace.resources.batch-training.index'));
     }
 }

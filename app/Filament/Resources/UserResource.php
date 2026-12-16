@@ -56,7 +56,7 @@ class UserResource extends Resource
                     ->label('Kata sandi')->password()->revealable()->minLength(12)->maxLength(72)
                     ->required(fn (?User $record): bool => $record === null)
                     ->dehydrated(fn (?string $state): bool => filled($state))
-                    ->helperText('Minimal 12 karakter. Saat edit, kosongkan untuk memakai kata sandi saat ini.')
+                    ->helperText('Minimal 12 karakter. Member, HR, dan SME wajib mengganti kata sandi awal saat masuk. Biarkan kosong saat edit jika kata sandi tidak berubah.')
                     ->columnSpanFull(),
             ]),
             Section::make('Organisasi')->columns(2)->columnSpanFull()->schema([
@@ -182,9 +182,16 @@ class UserResource extends Resource
                 $data['team_id'] = null;
             }
 
-            $employee->fill(Arr::except($data, ['role', 'manager_id']));
+            $employee->fill(Arr::except($data, ['role', 'manager_id', 'password']));
             $employee->manager_id = $managerId;
             $employee->role = $role;
+            if (filled($data['password'] ?? null)) {
+                if (strlen($data['password']) > 72) {
+                    self::invalid($action, 'password', 'Kata sandi maksimal 72 byte.');
+                }
+
+                $employee->setEmployeePassword($data['password']);
+            }
             $employee->save();
 
             return $employee;

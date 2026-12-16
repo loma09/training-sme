@@ -294,8 +294,7 @@
                 <span class="brand-divider">Training SME</span>
             </a>
             <nav class="nav-actions" aria-label="Akses portal">
-                <a href="{{ url('/admin/login') }}" class="btn btn-ghost">Panel Admin</a>
-                <a href="{{ route('login') }}" class="btn btn-primary">Masuk Member</a>
+                <a href="{{ route('login') }}" class="btn btn-primary">Masuk</a>
             </nav>
         </div>
     </header>
@@ -319,15 +318,15 @@
                     <span class="portal-link">Buka portal member</span>
                 </a>
 
-                <a href="{{ url('/admin/login') }}" class="portal-card">
+                <a href="{{ route('login') }}" class="portal-card">
                     <div>
                         <div class="portal-icon" aria-hidden="true">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
                         </div>
-                        <h2>Panel HR &amp; SME</h2>
+                        <h2>Kelola Training</h2>
                         <p>Atur batch training, catat kehadiran SME, unggah dan tinjau materi, serta pantau hasil dan audit.</p>
                     </div>
-                    <span class="portal-link">Buka panel admin</span>
+                    <span class="portal-link">Masuk ke Training SME</span>
                 </a>
             </div>
         </section>

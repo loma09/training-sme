@@ -10,7 +10,7 @@ export function Brand() {
 }
 
 export default function Shell({ title, children, className = '' }) {
-    const { url } = usePage();
+    const { url, props: { trainingWorkspace } } = usePage();
     const isLibrary = url === '/member' || url.startsWith('/member?');
 
     return (
@@ -18,7 +18,7 @@ export default function Shell({ title, children, className = '' }) {
             <Head title={title} />
             <a href="#main" className="skip-link">Lewati ke isi</a>
             <header className="portal-header">
-                <div className="portal-bar">
+                <div className={trainingWorkspace ? "portal-bar has-workspace" : "portal-bar"}>
                     <Brand />
                     <nav aria-label="Navigasi utama">
                         <Link href="/member" className={'nav-pill' + (isLibrary ? ' is-active' : '')}>
@@ -28,6 +28,7 @@ export default function Shell({ title, children, className = '' }) {
                             </svg>
                             Training Saya
                         </Link>
+                        {trainingWorkspace && <a href={trainingWorkspace} className="nav-pill workspace-link">Kelola Training</a>}
                         <Link href="/member/logout" method="post" as="button" className="logout-btn" aria-label="Keluar">
                             <span className="logout-sign" aria-hidden="true">
                                 <svg viewBox="0 0 512 512">
