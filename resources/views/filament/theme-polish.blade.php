@@ -166,6 +166,11 @@
     .dark .fi-simple-main {
         border-color: rgba(51, 65, 85, 0.7) !important;
     }
+    .org-departments { display: grid; gap: 0.5rem; }
+    .org-department { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 0.65rem; }
+    .org-department > summary { cursor: pointer; padding: 0.75rem 0.9rem; }
+    .org-department > summary span { margin-inline-start: 0.65rem; opacity: 0.75; font-size: 0.82rem; }
+    .org-department-content { padding: 0 0.9rem 0.7rem; }
     .org-tree { margin: 0; padding: 0; list-style: none; }
     .org-tree .org-tree { margin-inline-start: 0.6rem; padding-inline-start: 1rem; border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
     .org-tree-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.8rem; padding-block: 0.38rem; font-size: 0.875rem; }

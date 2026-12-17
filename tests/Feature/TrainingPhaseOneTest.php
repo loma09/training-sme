@@ -6,6 +6,8 @@ use App\Enums\TrainingRole;
 use App\Filament\Pages\PhaseStatus;
 use App\Filament\Resources\TrainingBatchResource\Pages\SmeAttendance;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
+use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Models\Department;
 use App\Models\SmeTrainingSession;
 use App\Models\TrainingAuditEntry;
 use App\Models\TrainingBatch;
@@ -235,6 +237,60 @@ class TrainingPhaseOneTest extends TestCase
         $this->assertSame($manager->id, $member->manager_id);
         $this->assertSame('Produksi', $member->department->name);
         $this->assertSame('Line A', $member->team->name);
+    }
+
+    public function test_employee_import_previews_changes_and_preserves_existing_fields_when_blank(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
+        $department = Department::create(['name' => 'Produksi']);
+        $team = $department->teams()->create(['name' => 'Shift A']);
+        $position = $department->positions()->create(['name' => 'Operator']);
+        $newPosition = $department->positions()->create(['name' => 'Teknisi']);
+        $manager = $this->employee(TrainingRole::Manager);
+        $member = $this->employee(TrainingRole::Member);
+        $member->update([
+            'department_id' => $department->id,
+            'team_id' => $team->id,
+            'position_id' => $position->id,
+            'manager_id' => $manager->id,
+            'employee_number' => 'E-101',
+        ]);
+
+        $path = $this->employeeSpreadsheet([
+            ['', '', $member->email, '', '', '', '', '', 'Teknisi', '081234567890'],
+            ['E-102', 'Pegawai Baru', 'new-import@example.test', 'member', 'Produksi', 'Shift A', '', 'Rahasia12345!', 'Operator', '081234567891'],
+        ]);
+        try {
+            $file = UploadedFile::fake()->createWithContent('pegawai.xlsx', file_get_contents($path));
+            $page = Livewire::test(ListUsers::class)->mountAction('importEmployees')
+                ->set('mountedActions.0.data.workbook', $file);
+            $wizard = $page->instance()->getSchema('mountedActionSchema0')->getComponents()[0];
+            $page->call('callSchemaComponentMethod', $wizard->getKey(), 'nextStep', ['currentStepIndex' => 0])
+                ->assertDispatched('next-wizard-step');
+            $preview = $page->instance()->getSchema('mountedActionSchema0')
+                ->getComponentByStatePath('employeeChangesPreview', withHidden: true);
+            $entries = implode("\n", $preview->getState());
+            $this->assertStringContainsString('jabatan dari Operator ke Teknisi', $entries);
+            $this->assertStringContainsString('Pegawai Baru', $entries);
+            $this->assertStringNotContainsString('Rahasia12345!', $entries);
+            $this->assertSame($position->id, $member->fresh()->position_id);
+            $this->assertDatabaseMissing('users', ['email' => 'new-import@example.test']);
+
+            $page->call('callMountedAction')->assertHasNoActionErrors()->assertNotified('2 data karyawan diperbarui');
+        } finally {
+            unlink($path);
+        }
+
+        $member->refresh();
+        $this->assertSame($newPosition->id, $member->position_id);
+        $this->assertSame($manager->id, $member->manager_id);
+        $this->assertSame($department->id, $member->department_id);
+        $this->assertSame($team->id, $member->team_id);
+        $this->assertSame('E-101', $member->employee_number);
+        $this->assertSame(TrainingRole::Member, $member->role);
+        $this->assertSame('081234567890', $member->whatsapp_number);
+        $this->assertDatabaseHas('users', ['email' => 'new-import@example.test', 'position_id' => $position->id]);
     }
 
     public function test_phase_status_page_and_dashboard_render_for_hr_and_sme(): void

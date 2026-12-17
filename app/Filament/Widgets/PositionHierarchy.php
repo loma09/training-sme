@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Models\Department;
 use App\Models\Position;
 use Filament\Widgets\Widget;
 
@@ -13,8 +14,17 @@ class PositionHierarchy extends Widget
 
     protected function getViewData(): array
     {
-        $positions = Position::query()->with('department')->withCount('employees')->orderBy('name')->get();
+        $departments = Department::query()->orderBy('name')->with([
+            'positions' => fn ($query) => $query->with('reportsTo.department')->withCount('employees')->orderBy('name'),
+        ])->get();
 
-        return ['branches' => $positions->groupBy(fn (Position $position) => $position->reports_to_id ?? 0)];
+        return [
+            'departments' => $departments->map(fn (Department $department): array => [
+                'name' => $department->name,
+                'count' => $department->positions->count(),
+                'branches' => $department->positions->groupBy(fn (Position $position): int => $position->reportsTo?->department_id === $department->id
+                    ? $position->reports_to_id : 0),
+            ]),
+        ];
     }
 }

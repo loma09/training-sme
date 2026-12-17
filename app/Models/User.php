@@ -23,11 +23,16 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->deactivated_at === null && match ($panel->getId()) {
+        return $this->hasLoginAccount() && $this->deactivated_at === null && match ($panel->getId()) {
             'admin' => $this->role === TrainingRole::SuperAdmin,
             'workspace' => $this->role?->canManageTraining() === true,
             default => false,
         };
+    }
+
+    public function hasLoginAccount(): bool
+    {
+        return filled($this->email) && filled($this->password);
     }
 
     public function setEmployeePassword(string $password): void

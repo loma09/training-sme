@@ -14,7 +14,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libreoffice-impress fonts-dejavu-core fonts-liberation \
+    && apt-get install -y --no-install-recommends libreoffice-impress fonts-dejavu-core fonts-liberation poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 RUN printf '%s\n' 'upload_max_filesize=10M' 'post_max_size=12M' 'max_execution_time=60' \

@@ -60,11 +60,53 @@ class TrainingBatch extends Model
         return $this->hasMany(TrainingQuestion::class)->orderBy('position');
     }
 
+    public function enableModulePostTests(?int $moduleId): void
+    {
+        DB::transaction(function () use ($moduleId): void {
+            $batch = self::query()->lockForUpdate()->findOrFail($this->getKey());
+            if ($batch->post_test_by_module) {
+                return;
+            }
+
+            if ($batch->assignments()->withTrashed()->whereHas('attempts')->exists()) {
+                throw ValidationException::withMessages([
+                    'training_module_id' => 'Batch sudah memiliki hasil post-test. Buat batch baru untuk memakai tes per modul.',
+                ]);
+            }
+
+            if (! $batch->modules()->exists()) {
+                throw ValidationException::withMessages(['training_module_id' => 'Tambahkan setidaknya satu modul terlebih dahulu.']);
+            }
+
+            $questions = $batch->questions()->whereNull('training_module_id');
+            $module = $moduleId === null ? null : $batch->modules()->find($moduleId);
+            if (($moduleId !== null || $questions->exists()) && $module === null) {
+                throw ValidationException::withMessages(['training_module_id' => 'Pilih modul tujuan untuk soal lama.']);
+            }
+
+            if ($module !== null) {
+                $questions->reorder()->eachById(fn (TrainingQuestion $question) => $question->update(['training_module_id' => $module->id]));
+            }
+
+            $batch->update(['post_test_by_module' => true]);
+        }, attempts: 3);
+
+        $this->refresh();
+    }
+
     public function syncAssignments(array $assignments): void
     {
         if (array_intersect(array_column($assignments, 'sme_id'), array_column($assignments, 'member_id')) !== []) {
             throw ValidationException::withMessages([
                 'data.assignments' => 'SME pendamping tidak bisa menjadi peserta di batch yang sama.',
+            ]);
+        }
+
+        $employeeIds = array_merge(array_column($assignments, 'sme_id'), array_column($assignments, 'member_id'));
+        if (User::query()->whereIn('id', $employeeIds)
+            ->where(fn ($query) => $query->whereNull('email')->orWhereNull('password'))->exists()) {
+            throw ValidationException::withMessages([
+                'data.assignments' => 'Peserta dan SME pendamping harus memiliki akun login.',
             ]);
         }
 

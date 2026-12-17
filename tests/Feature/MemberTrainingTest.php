@@ -206,6 +206,38 @@ class MemberTrainingTest extends TestCase
         $this->get('/member?status=passed', $headers)->assertJsonPath('props.trainings.0.id', $batch->id);
     }
 
+    public function test_legacy_post_test_can_move_only_before_any_attempt_and_only_to_its_own_module(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch] = $this->training('Batch lama', $member);
+        [$other, $otherAssignment] = $this->training('Batch lama dengan nilai', $member);
+        $target = $batch->modules()->create(['title' => 'Modul tujuan', 'position' => 1]);
+        $foreign = $other->modules()->create(['title' => 'Modul batch lain', 'position' => 1]);
+        $question = $batch->questions()->create(['prompt' => 'Pertanyaan lama', 'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => 1]);
+
+        try {
+            $batch->enableModulePostTests($foreign->id);
+            $this->fail('Soal tidak boleh dipindahkan ke batch lain.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('training_module_id', $exception->errors());
+        }
+
+        $otherAssignment->attempts()->create(['number' => 1, 'score' => 70, 'answers' => []]);
+        $otherAssignment->delete();
+        try {
+            $other->enableModulePostTests($foreign->id);
+            $this->fail('Riwayat peserta yang dihapus tetap harus melindungi format tes lama.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('training_module_id', $exception->errors());
+        }
+
+        $batch->enableModulePostTests($target->id);
+        $this->assertTrue($batch->post_test_by_module);
+        $this->assertSame($target->id, $question->fresh()->training_module_id);
+        $this->assertFalse($other->fresh()->post_test_by_module);
+        $this->assertDatabaseCount('training_attempts', 1);
+    }
+
     public function test_post_test_closes_at_midnight_wib_but_the_material_stays_accessible(): void
     {
         $member = $this->user(TrainingRole::Member);

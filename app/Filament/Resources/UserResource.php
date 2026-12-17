@@ -20,6 +20,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -45,12 +46,16 @@ class UserResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Akun')->columns(2)->columnSpanFull()->schema([
+            Section::make('Identitas dan akun')->columns(2)->columnSpanFull()->schema([
                 TextInput::make('name')->label('Nama')->trim()->required()->maxLength(150),
                 TextInput::make('employee_number')->label('NIK')->trim()->maxLength(50)->unique(ignoreRecord: true),
-                TextInput::make('email')->label('Email')->trim()->email()->required()->maxLength(255)->unique(ignoreRecord: true),
+                TextInput::make('email')->label('Email')->trim()->email()->maxLength(255)->unique(ignoreRecord: true)
+                    ->live(onBlur: true)
+                    ->required(fn (?User $record): bool => $record === null || $record->hasLoginAccount())
+                    ->helperText(fn (?User $record): ?string => $record && ! $record->hasLoginAccount()
+                        ? 'Isi email dan kata sandi awal jika profil ini perlu akun login.' : null),
                 Select::make('role')
-                    ->label('Peran')->default(TrainingRole::Member->value)->required()
+                    ->label('Peran akun')->default(TrainingRole::Member->value)->required()
                     ->options(fn (?User $record): array => self::roleOptions($record))
                     ->disabled(fn (?User $record): bool => $record?->getKey() === auth()->id())
                     ->rule(fn (?User $record) => Rule::in(array_keys(self::roleOptions($record)))),
@@ -59,14 +64,14 @@ class UserResource extends Resource
                     ->helperText('Gunakan angka, dengan awalan + jika memakai kode negara.'),
                 TextInput::make('password')
                     ->label('Kata sandi')->password()->revealable()->minLength(12)->maxLength(72)
-                    ->required(fn (?User $record): bool => $record === null)
+                    ->required(fn (Get $get, ?User $record): bool => $record === null || (! $record->hasLoginAccount() && filled($get('email'))))
                     ->dehydrated(fn (?string $state): bool => filled($state))
                     ->helperText('Minimal 12 karakter. Member, HR, SME, dan Atasan wajib mengganti kata sandi awal saat masuk. Biarkan kosong saat edit jika kata sandi tidak berubah.')
                     ->columnSpanFull(),
             ]),
             Section::make('Organisasi')->columns(2)->columnSpanFull()->schema([
                 Select::make('department_id')
-                    ->label('Departemen')->searchable()
+                    ->label('Departemen')->searchable()->preload()
                     ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->exists('departments', 'id')->live()
                     ->afterStateUpdated(function (Set $set): void {
@@ -74,7 +79,7 @@ class UserResource extends Resource
                         $set('position_id', null);
                     }),
                 Select::make('position_id')
-                    ->label('Jabatan')->searchable()
+                    ->label('Jabatan')->searchable()->preload()->live()
                     ->disabled(fn (Get $get): bool => blank($get('department_id')))
                     ->dehydrated()
                     ->options(fn (Get $get): array => Position::query()->where('department_id', $get('department_id'))->orderBy('name')->pluck('name', 'id')->all())
@@ -87,16 +92,40 @@ class UserResource extends Resource
                     ->rule(fn (Get $get) => Rule::exists('teams', 'id')->where('department_id', $get('department_id'))),
                 Select::make('manager_id')
                     ->label('Atasan langsung')->searchable()
-                    ->options(fn (?User $record): array => User::query()
-                        ->where('role', TrainingRole::Manager->value)
-                        ->when($record, fn ($query) => $query->whereKeyNot($record->getKey()))
-                        ->orderBy('name')
-                        ->get(['id', 'name', 'email'])
-                        ->mapWithKeys(fn (User $user): array => [$user->id => "$user->name ($user->email)"])
-                        ->all())
+                    ->options(fn (Get $get, ?User $record): array => self::managerOptions($get('position_id'), $record))
+                    ->helperText('Kandidat dari jabatan atasan muncul di bagian Rekomendasi. Pilih orang yang benar-benar membawahi karyawan ini.')
                     ->rule(Rule::exists('users', 'id')->where('role', TrainingRole::Manager->value))
                     ->columnSpanFull(),
             ]),
+        ]);
+    }
+
+    private static function managerOptions(mixed $positionId, ?User $record): array
+    {
+        $parentPosition = Position::query()->whereKey($positionId)->value('reports_to_id');
+        $managers = User::query()->with('position')
+            ->where('role', TrainingRole::Manager->value)
+            ->whereNotNull('email')->whereNotNull('password')
+            ->where(fn ($query) => $query->whereNull('deactivated_at')
+                ->when($record?->manager_id, fn ($query, $id) => $query->orWhere('id', $id)))
+            ->when($record, fn ($query) => $query->whereKeyNot($record->id))
+            ->orderBy('name')->get();
+
+        $groups = [];
+        foreach ($managers as $manager) {
+            $group = match (true) {
+                $manager->deactivated_at !== null => 'Atasan tersimpan (nonaktif)',
+                $parentPosition !== null && $manager->position_id === $parentPosition => 'Rekomendasi dari hirarki jabatan',
+                default => 'Atasan lain',
+            };
+            $position = $manager->position ? ' · '.$manager->position->name : '';
+            $groups[$group][$manager->id] = "$manager->name$position ($manager->email)";
+        }
+
+        return array_filter([
+            'Rekomendasi dari hirarki jabatan' => $groups['Rekomendasi dari hirarki jabatan'] ?? [],
+            'Atasan lain' => $groups['Atasan lain'] ?? [],
+            'Atasan tersimpan (nonaktif)' => $groups['Atasan tersimpan (nonaktif)'] ?? [],
         ]);
     }
 
@@ -116,25 +145,32 @@ class UserResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('name')->recordTitleAttribute('name')
+            ->defaultGroup(Group::make('department.name')->label('Departemen')
+                ->getTitleFromRecordUsing(fn (User $record): string => $record->department?->name ?? 'Tanpa departemen')
+                ->titlePrefixedWithLabel(false)->collapsible())
             ->columns([
-                TextColumn::make('name')->label('Nama')->description(fn (User $record): string => $record->email)
+                TextColumn::make('name')->label('Nama')->description(fn (User $record): ?string => $record->email)
                     ->searchable(['name', 'email'])->sortable(),
                 TextColumn::make('employee_number')->label('NIK')->searchable()->placeholder('—'),
-                TextColumn::make('role')->label('Peran')->badge()->formatStateUsing(fn (TrainingRole $state): string => $state->label()),
+                TextColumn::make('role')->label('Peran')->badge()->placeholder('—')
+                    ->state(fn (User $record): ?string => $record->hasLoginAccount() ? $record->role->label() : null),
                 TextColumn::make('department.name')->label('Departemen')->placeholder('—'),
                 TextColumn::make('position.name')->label('Jabatan')->placeholder('Belum diisi'),
                 TextColumn::make('team.name')->label('Tim')->placeholder('—'),
                 TextColumn::make('manager.name')->label('Atasan')->placeholder('—'),
                 TextColumn::make('whatsapp_number')->label('WhatsApp')->placeholder('—')->toggleable(),
-                TextColumn::make('deactivated_at')->label('Dinonaktifkan')->dateTime('d M Y')->timezone('Asia/Jakarta')->placeholder('Aktif'),
+                TextColumn::make('account_status')->label('Status akun')
+                    ->state(fn (User $record): string => ! $record->hasLoginAccount()
+                        ? 'Tanpa akun' : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif')),
             ])
             ->searchPlaceholder('Cari nama, NIK, atau email')
             ->filters([
                 SelectFilter::make('department')->label('Departemen')->relationship('department', 'name'),
-                SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif'])
+                SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif', 'profile' => 'Tanpa akun'])
                     ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
-                        '1' => $query->whereNull('deactivated_at'),
-                        '0' => $query->whereNotNull('deactivated_at'),
+                        '1' => $query->whereNull('deactivated_at')->whereNotNull('email'),
+                        '0' => $query->whereNotNull('deactivated_at')->whereNotNull('email'),
+                        'profile' => $query->whereNull('email'),
                         default => $query,
                     }),
                 SelectFilter::make('directoryStatus')->label('Kelengkapan data')
@@ -151,10 +187,10 @@ class UserResource extends Resource
                     ->label(fn (User $record): string => $record->deactivated_at === null ? 'Nonaktifkan' : 'Aktifkan kembali')
                     ->color(fn (User $record): string => $record->deactivated_at === null ? 'danger' : 'success')
                     ->requiresConfirmation()
-                    ->authorize(fn (User $record): bool => Gate::allows('update', $record) && $record->getKey() !== auth()->id())
+                    ->authorize(fn (User $record): bool => Gate::allows('update', $record) && $record->getKey() !== auth()->id() && $record->hasLoginAccount())
                     ->action(function (User $record): void {
                         Gate::authorize('update', $record);
-                        abort_if($record->getKey() === auth()->id(), 403);
+                        abort_if($record->getKey() === auth()->id() || ! $record->hasLoginAccount(), 403);
 
                         $record->deactivated_at = $record->deactivated_at === null ? now() : null;
                         $record->save();
@@ -195,6 +231,9 @@ class UserResource extends Resource
             }
 
             $managerId = filled($data['manager_id'] ?? null) ? (int) $data['manager_id'] : null;
+            if ($managerId !== null && $managerId !== $employee->manager_id && ($employees->get($managerId)?->deactivated_at !== null || ! $employees->get($managerId)?->hasLoginAccount())) {
+                self::invalid($action, 'manager_id', 'Pilih akun Atasan yang aktif.');
+            }
             $visited = $employee->exists ? [$employee->id => true] : [];
             for ($parent = $managerId; $parent !== null;) {
                 $manager = $employees->get($parent);
@@ -222,6 +261,10 @@ class UserResource extends Resource
                 }
             } else {
                 $data['position_id'] = null;
+            }
+
+            if (! $employee->hasLoginAccount() && filled($data['email'] ?? null) !== filled($data['password'] ?? null)) {
+                self::invalid($action, filled($data['email'] ?? null) ? 'password' : 'email', 'Isi email dan kata sandi awal untuk membuat akun login.');
             }
 
             $employee->fill(Arr::except($data, ['role', 'manager_id', 'password']));

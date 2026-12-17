@@ -12,6 +12,7 @@ use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
 use App\Models\User;
+use App\Services\TrainingQuestionPdfImport;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
@@ -360,6 +361,57 @@ class TrainingBatchTest extends TestCase
         Livewire::test(TrainingQuestions::class, ['record' => $batch->id])
             ->assertCanSeeTableRecords([$question])
             ->assertActionHidden(TestAction::make('editQuestion')->table($question));
+    }
+
+    public function test_sme_imports_all_pdf_questions_into_one_module_post_test(): void
+    {
+        $this->usePanel(TrainingRole::Sme);
+        $sme = auth()->user();
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
+        $batch->smeSessions()->create([
+            'sme_id' => $sme->id, 'number' => 1, 'scheduled_on' => today(), 'status' => SmeTrainingSession::ATTENDED,
+        ]);
+        $batch->modules()->create(['title' => 'Pengenalan', 'position' => 1, 'authored_by_id' => $sme->id]);
+        $secondModule = $batch->modules()->create(['title' => 'Praktik', 'position' => 2, 'authored_by_id' => $sme->id]);
+        $drafts = (new TrainingQuestionPdfImport)->parse(<<<'TEXT'
+            1. Pilih angka genap
+            A. Satu
+            B. Dua
+            2. Pilih angka ganjil
+            A. Tiga
+            B. Empat
+            Kunci Jawaban
+            1. B
+            TEXT);
+        $this->mock(TrainingQuestionPdfImport::class)->shouldReceive('extract')->once()->andReturn($drafts);
+
+        $page = Livewire::test(TrainingQuestions::class, ['record' => $batch->id])
+            ->mountAction(TestAction::make('importPdf')->table())
+            ->set('mountedActions.0.data.pdf', UploadedFile::fake()->create('soal.pdf', 10, 'application/pdf'));
+        $wizard = $page->instance()->getSchema('mountedActionSchema0')->getComponents()[0];
+        $page->call('callSchemaComponentMethod', $wizard->getKey(), 'nextStep', ['currentStepIndex' => 0])
+            ->assertDispatched('next-wizard-step');
+
+        $state = $page->get('mountedActions.0.data.drafts');
+        [$first, $second] = array_keys($state);
+        $secondOption = array_key_first($state[$second]['options']);
+        $this->assertSame([false, true], array_column($state[$first]['options'], 'correct'));
+        $this->assertSame([false, false], array_column($state[$second]['options'], 'correct'));
+        $this->assertDatabaseCount('training_questions', 0);
+
+        $page->call('callMountedAction')
+            ->assertHasActionErrors(['training_module_id', "drafts.{$second}.options"]);
+        $this->assertDatabaseCount('training_questions', 0);
+
+        $page->set('mountedActions.0.data.training_module_id', $secondModule->id)
+            ->set("mountedActions.0.data.drafts.{$second}.options.{$secondOption}.correct", true)
+            ->call('callMountedAction')
+            ->assertHasNoActionErrors();
+
+        $questions = $batch->questions()->reorder('position')->get();
+        $this->assertSame([$secondModule->id, $secondModule->id], $questions->pluck('training_module_id')->all());
+        $this->assertSame([1, 0], $questions->pluck('correct_index')->all());
     }
 
     private function usePanel(TrainingRole $role): void

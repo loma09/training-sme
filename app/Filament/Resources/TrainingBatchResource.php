@@ -9,9 +9,9 @@ use App\Filament\Resources\TrainingBatchResource\Pages\ListTrainingBatches;
 use App\Filament\Resources\TrainingBatchResource\Pages\SmeAttendance;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingTransition;
-use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
 use App\Models\TrainingBatch;
 use App\Models\User;
 use BackedEnum;
@@ -98,11 +98,12 @@ class TrainingBatchResource extends Resource
             ->required()
             ->options(fn () => User::query()
                 ->whereIn('role', array_column($roles, 'value'))
+                ->whereNotNull('email')->whereNotNull('password')
                 ->orderBy('name')
                 ->get(['id', 'name', 'email'])
                 ->mapWithKeys(fn (User $user) => [$user->id => "$user->name ($user->email)"])
                 ->all())
-            ->rules([Rule::exists('users', 'id')->whereIn('role', array_column($roles, 'value'))])
+            ->rules([Rule::exists('users', 'id')->whereIn('role', array_column($roles, 'value'))->whereNotNull('email')->whereNotNull('password')])
             ->validationMessages([
                 'exists' => 'Pilih akun dengan peran yang sesuai.',
                 'in' => 'Pilih akun dengan peran yang sesuai.',

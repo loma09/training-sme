@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\TrainingRole;
+use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Filament\Resources\PositionResource\Pages\ListPositions;
+use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Filament\Widgets\PositionHierarchy;
 use App\Models\Department;
 use App\Models\Position;
 use App\Models\Team;
@@ -13,6 +16,7 @@ use App\Models\TrainingAuditEntry;
 use App\Models\TrainingBatch;
 use App\Models\User;
 use Carbon\Carbon;
+use Database\Seeders\FactoryEmployeeDemoSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -157,6 +161,71 @@ class TrainingAdministrationTest extends TestCase
             ->assertHasActionErrors(['reports_to_id']);
         $this->assertNull($head->refresh()->reports_to_id);
         $this->get('/member/kelola/departemen')->assertOk();
+    }
+
+    public function test_employee_form_recommends_active_managers_in_the_parent_position(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
+        $department = Department::create(['name' => 'Produksi']);
+        $parent = $department->positions()->create(['name' => 'Group Leader']);
+        $position = $department->positions()->create(['name' => 'Operator', 'reports_to_id' => $parent->id]);
+        $first = $this->employee(TrainingRole::Manager);
+        $second = $this->employee(TrainingRole::Manager);
+        $inactive = $this->employee(TrainingRole::Manager);
+        foreach ([$first, $second, $inactive] as $manager) {
+            $manager->update(['department_id' => $department->id, 'position_id' => $parent->id]);
+        }
+        $inactive->deactivated_at = now();
+        $inactive->save();
+        $other = $this->employee(TrainingRole::Manager);
+
+        $page = Livewire::test(ListUsers::class)->mountAction('create')
+            ->set('mountedActions.0.data.department_id', $department->id)
+            ->set('mountedActions.0.data.position_id', $position->id);
+        $select = $page->instance()->getSchema('mountedActionSchema0')->getComponentByStatePath('manager_id');
+        $options = $select->getOptions();
+
+        $this->assertEqualsCanonicalizing([$first->id, $second->id], array_keys($options['Rekomendasi dari hirarki jabatan']));
+        $this->assertArrayHasKey($other->id, $options['Atasan lain']);
+        $this->assertArrayNotHasKey($inactive->id, $options['Atasan lain']);
+    }
+
+    public function test_factory_catalog_and_unprovisioned_employee_profiles_are_ready_to_use(): void
+    {
+        $this->seed(FactoryEmployeeDemoSeeder::class);
+        $this->seed(FactoryEmployeeDemoSeeder::class);
+        $operations = Department::where('name', 'Produksi')->sole();
+        $operator = $operations->positions()->where('name', 'Operator Produksi')->sole();
+        $this->assertSame('Kepala Regu', $operator->reportsTo->name);
+        $this->assertSame('Plant Head', $operations->positions()->where('name', 'Production Manager')->sole()->reportsTo->name);
+        $this->assertCount(11, Department::all());
+
+        $profiles = User::where('employee_number', 'like', 'DEMO-PABRIK-%')->orderBy('employee_number')->get();
+        $this->assertCount(5, $profiles);
+        $this->assertTrue($profiles->every(fn (User $profile): bool => $profile->email === null && $profile->password === null));
+        $this->assertTrue($profiles->first()->position->is($operator));
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
+        Livewire::test(ListUsers::class)->assertCanSeeTableRecords($profiles)->assertSee('Tanpa akun');
+        Livewire::test(ListDepartments::class)->assertOk();
+        Livewire::withoutLazyLoading()->test(PositionHierarchy::class)
+            ->assertSee('Hierarki jabatan per departemen')
+            ->assertSee('Melapor ke Plant Head')
+            ->assertSee('Inspector QC');
+
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin), 'web');
+        $sme = $this->employee(TrainingRole::Sme);
+        Livewire::test(CreateTrainingBatch::class)
+            ->fillForm([
+                'title' => 'Batch uji',
+                'scheduled_on' => today()->toDateString(),
+                'assignments' => [['member_id' => $profiles->first()->id, 'sme_id' => $sme->id]],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['assignments.0.member_id']);
     }
 
     private function employee(TrainingRole $role = TrainingRole::Member): User

@@ -4,10 +4,13 @@ namespace App\Services;
 
 use App\Enums\TrainingRole;
 use App\Models\Department;
+use App\Models\Position;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader;
@@ -16,129 +19,198 @@ class EmployeeDirectoryWorkbook
 {
     public const MAX_ROWS = 300;
 
-    public const COLUMNS = ['nik', 'nama', 'email', 'peran', 'departemen', 'tim', 'email_atasan', 'kata_sandi_awal'];
+    private const LEGACY_COLUMNS = ['nik', 'nama', 'email', 'peran', 'departemen', 'tim', 'email_atasan', 'kata_sandi_awal'];
 
-    public function import(string $path): int
+    public const COLUMNS = [...self::LEGACY_COLUMNS, 'jabatan', 'whatsapp'];
+
+    private const FIELD_LABELS = [
+        'employee_number' => 'NIK',
+        'name' => 'nama',
+        'role' => 'peran',
+        'department_id' => 'departemen',
+        'team_id' => 'tim',
+        'position_id' => 'jabatan',
+        'manager_id' => 'atasan langsung',
+        'whatsapp_number' => 'WhatsApp',
+        'password' => 'kata sandi awal',
+    ];
+
+    public function import(string $path, ?array $reviewed = null): int
     {
+        Gate::authorize('create', User::class);
         $rows = $this->read($path);
 
-        return DB::transaction(function () use ($rows): int {
-            Gate::authorize('create', User::class);
-
-            $changed = 0;
-            $usersByEmail = [];
-
-            foreach ($rows as $email => $row) {
-                $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
-                $isNew = $user === null;
-
-                if ($isNew && $row['password'] === null) {
-                    throw new InvalidArgumentException("Baris {$row['line']}: kata_sandi_awal wajib diisi (minimal 12 karakter) untuk karyawan baru.");
-                }
-
-                $departmentId = null;
-                $teamId = null;
-
-                if ($row['department'] !== null) {
-                    $department = Department::query()->firstOrCreate(['name' => $row['department']]);
-                    $departmentId = $department->id;
-
-                    if ($row['team'] !== null) {
-                        $team = Team::query()->firstOrCreate([
-                            'department_id' => $departmentId,
-                            'name' => $row['team'],
-                        ]);
-                        $teamId = $team->id;
-                    }
-                }
-
-                if ($row['nik'] !== null) {
-                    $duplicateNik = User::query()
-                        ->where('employee_number', $row['nik'])
-                        ->when($user !== null, fn ($query) => $query->where('id', '!=', $user->id))
-                        ->exists();
-
-                    if ($duplicateNik) {
-                        throw new InvalidArgumentException("Baris {$row['line']}: NIK {$row['nik']} sudah digunakan akun lain.");
-                    }
-                }
-
-                $actor = auth()->user();
-                if ($user !== null && $actor !== null && $user->is($actor) && $user->role !== $row['role']) {
-                    throw new InvalidArgumentException("Baris {$row['line']}: peran akun Anda sendiri tidak boleh diubah lewat impor.");
-                }
-
-                if ($user?->role === TrainingRole::Manager && $row['role'] !== TrainingRole::Manager
-                    && User::query()->where('manager_id', $user->id)->exists()) {
-                    throw new InvalidArgumentException("Baris {$row['line']}: pindahkan bawahan ke atasan lain sebelum mengganti peran Atasan.");
-                }
-
-                $user ??= new User;
-                $user->fill([
-                    'employee_number' => $row['nik'],
-                    'name' => $row['name'],
-                    'email' => $email,
-                    'department_id' => $departmentId,
-                    'team_id' => $teamId,
-                ]);
-                if ($user->isDirty('department_id')) {
-                    $user->position_id = null;
-                }
-                $user->role = $row['role'];
-
-                if ($row['password'] !== null) {
-                    $user->setEmployeePassword($row['password']);
-                }
-
-                if (! $user->exists || $user->isDirty()) {
-                    $user->save();
-                    $changed++;
-                }
-
-                $usersByEmail[$email] = $user;
+        return DB::transaction(function () use ($rows, $reviewed): int {
+            $changes = $this->apply($rows, preview: false);
+            if ($reviewed !== null && $reviewed !== $changes) {
+                throw new InvalidArgumentException('Data berubah sejak pratinjau. Buka kembali impor dan periksa perubahan terbaru.');
             }
 
-            foreach ($rows as $email => $row) {
-                $user = $usersByEmail[$email];
-                $managerId = null;
-
-                if ($row['manager_email'] !== null) {
-                    if ($row['manager_email'] === $email) {
-                        throw new InvalidArgumentException("Baris {$row['line']}: karyawan tidak boleh menjadi atasan dirinya sendiri.");
-                    }
-
-                    $manager = $usersByEmail[$row['manager_email']]
-                        ?? User::query()->whereRaw('LOWER(email) = ?', [$row['manager_email']])->first();
-
-                    if ($manager === null || $manager->role !== TrainingRole::Manager) {
-                        throw new InvalidArgumentException("Baris {$row['line']}: atasan harus akun berperan Atasan yang terdaftar.");
-                    }
-
-                    $visited = [$user->id => true];
-                    for ($parent = $manager; $parent !== null; $parent = $parent->manager_id ? User::query()->find($parent->manager_id) : null) {
-                        if (isset($visited[$parent->id])) {
-                            throw new InvalidArgumentException("Baris {$row['line']}: hubungan atasan membentuk siklus.");
-                        }
-
-                        $visited[$parent->id] = true;
-                    }
-
-                    $managerId = $manager->id;
-                }
-
-                if ($user->manager_id !== $managerId) {
-                    $user->manager_id = $managerId;
-                    $user->save();
-                }
-            }
-
-            return $changed;
-        });
+            return count($changes);
+        }, attempts: 3);
     }
 
-    /**
-     * @return array<string, array{line: int, nik: ?string, name: string, role: TrainingRole, department: ?string, team: ?string, manager_email: ?string, password: ?string}>
-     */
+    public function preview(string $path): array
+    {
+        Gate::authorize('create', User::class);
+        $rows = $this->read($path);
+
+        // Run the same database constraints and relationship checks without persisting changes.
+        DB::beginTransaction();
+        try {
+            return $this->apply($rows, preview: true);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    private function apply(array $rows, bool $preview): array
+    {
+        $usersByEmail = [];
+        $details = [];
+
+        foreach ($rows as $email => $row) {
+            $line = $row['line'];
+            $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
+            $isNew = $user === null;
+            if ($isNew && ($row['name'] === null || $row['role'] === null || $row['password'] === null)) {
+                throw new InvalidArgumentException("Baris $line: nama, peran, dan kata_sandi_awal (minimal 12 karakter) wajib diisi untuk karyawan baru.");
+            }
+
+            $user ??= new User;
+            $role = $row['role'] ?? $user->role;
+            if ($user->exists && $user->is(auth()->user()) && $user->role !== $role) {
+                throw new InvalidArgumentException("Baris $line: peran akun Anda sendiri tidak boleh diubah lewat impor.");
+            }
+
+            if ($user->role === TrainingRole::Manager && $role !== TrainingRole::Manager
+                && User::query()->where('manager_id', $user->id)->exists()) {
+                throw new InvalidArgumentException("Baris $line: pindahkan bawahan ke atasan lain sebelum mengganti peran Atasan.");
+            }
+
+            if ($row['nik'] !== null && User::query()->where('employee_number', $row['nik'])
+                ->when($user->exists, fn ($query) => $query->whereKeyNot($user->id))->exists()) {
+                throw new InvalidArgumentException("Baris $line: NIK {$row['nik']} sudah digunakan akun lain.");
+            }
+
+            $departmentId = $row['department'] === null ? $user->department_id
+                : Department::query()->firstOrCreate(['name' => $row['department']])->id;
+            $departmentChanged = $departmentId !== $user->department_id;
+            if ($departmentId === null && ($row['team'] !== null || $row['position'] !== null)) {
+                throw new InvalidArgumentException("Baris $line: isi departemen sebelum mengisi tim atau jabatan.");
+            }
+
+            $teamId = $departmentChanged ? null : $user->team_id;
+            if ($row['team'] !== null) {
+                $teamId = Team::query()->firstOrCreate(['department_id' => $departmentId, 'name' => $row['team']])->id;
+            }
+
+            $positionId = $departmentChanged ? null : $user->position_id;
+            if ($row['position'] !== null) {
+                $position = Position::query()->where('department_id', $departmentId)->where('name', $row['position'])->first();
+                if ($position === null) {
+                    throw new InvalidArgumentException("Baris $line: jabatan {$row['position']} belum ada di departemen tersebut. Tambahkan melalui menu Departemen dan Jabatan.");
+                }
+                $positionId = $position->id;
+            }
+
+            $user->fill([
+                'employee_number' => $row['nik'] ?? $user->employee_number,
+                'name' => $row['name'] ?? $user->name,
+                'email' => $user->email ?? $email,
+                'department_id' => $departmentId,
+                'team_id' => $teamId,
+                'position_id' => $positionId,
+                'whatsapp_number' => $row['whatsapp'] ?? $user->whatsapp_number,
+            ]);
+            $user->role = $role;
+            $fields = array_map(
+                fn (string $field): string => $this->describeChange($user, $field, $isNew),
+                array_keys(array_intersect_key($user->getDirty(), self::FIELD_LABELS)),
+            );
+            if ($row['password'] !== null) {
+                $fields[] = self::FIELD_LABELS['password'];
+                if (! $preview) {
+                    $user->setEmployeePassword($row['password']);
+                } elseif ($isNew) {
+                    $user->password = once(fn (): string => Hash::make(Str::random(40)));
+                }
+            }
+
+            $details[$email] = ['name' => $user->name, 'email' => $email, 'new' => $isNew, 'fields' => $fields];
+
+            if ($user->isDirty()) {
+                $user->save();
+            }
+            $usersByEmail[$email] = $user;
+        }
+
+        foreach ($rows as $email => $row) {
+            if ($row['manager_email'] === null) {
+                continue;
+            }
+
+            $user = $usersByEmail[$email];
+            $manager = $usersByEmail[$row['manager_email']]
+                ?? User::query()->whereRaw('LOWER(email) = ?', [$row['manager_email']])->lockForUpdate()->first();
+            $line = $row['line'];
+            if ($manager === null || $manager->role !== TrainingRole::Manager || $manager->deactivated_at !== null) {
+                throw new InvalidArgumentException("Baris $line: atasan harus akun berperan Atasan yang aktif dan terdaftar.");
+            }
+
+            $visited = [$user->id => true];
+            for ($parent = $manager; $parent !== null; $parent = $parent->manager_id ? User::query()->find($parent->manager_id) : null) {
+                if (isset($visited[$parent->id])) {
+                    throw new InvalidArgumentException("Baris $line: hubungan atasan membentuk siklus.");
+                }
+                $visited[$parent->id] = true;
+            }
+
+            if ($user->manager_id !== $manager->id) {
+                $user->manager_id = $manager->id;
+                $details[$email]['fields'][] = $this->describeChange($user, 'manager_id', $details[$email]['new']);
+                $user->save();
+            }
+        }
+
+        $changes = [];
+        foreach ($details as $detail) {
+            if (! $detail['new'] && $detail['fields'] === []) {
+                continue;
+            }
+            $status = $detail['new'] ? 'Akun baru' : 'Pembaruan';
+            $fields = implode(', ', $detail['fields']);
+            $changes[] = "{$detail['name']} ({$detail['email']}) — $status ($fields)";
+        }
+
+        return $changes;
+    }
+
+    private function describeChange(User $user, string $field, bool $isNew): string
+    {
+        $label = self::FIELD_LABELS[$field];
+        $before = $this->displayValue($field, $user->getOriginal($field));
+        $after = $this->displayValue($field, $user->getAttribute($field));
+
+        return $isNew ? "$label $after" : "$label dari $before ke $after";
+    }
+
+    private function displayValue(string $field, mixed $value): string
+    {
+        if ($value === null) {
+            return 'kosong';
+        }
+
+        return match ($field) {
+            'role' => $value->label(),
+            'department_id' => Department::query()->find($value)?->name ?? 'kosong',
+            'team_id' => Team::query()->find($value)?->name ?? 'kosong',
+            'position_id' => Position::query()->find($value)?->name ?? 'kosong',
+            'manager_id' => User::query()->find($value)?->email ?? 'kosong',
+            default => (string) $value,
+        };
+    }
+
     private function read(string $path): array
     {
         $options = new Options;
@@ -156,14 +228,18 @@ class EmployeeDirectoryWorkbook
                     $cells = $row->toArray();
 
                     if ($line === 1) {
-                        if (array_slice($cells, 0, count(self::COLUMNS)) !== self::COLUMNS) {
+                        $columns = $cells;
+                        while ($columns !== [] && $this->cleanText(end($columns)) === null) {
+                            array_pop($columns);
+                        }
+                        if (! in_array($columns, [self::COLUMNS, self::LEGACY_COLUMNS], true)) {
                             throw new InvalidArgumentException('Kolom tidak sesuai. Unduh dan gunakan template master karyawan.');
                         }
 
                         continue;
                     }
 
-                    [$nik, $name, $email, $roleRaw, $department, $team, $managerEmail, $password] = array_pad(
+                    [$nik, $name, $email, $roleRaw, $department, $team, $managerEmail, $password, $position, $whatsapp] = array_pad(
                         array_slice($cells, 0, count(self::COLUMNS)),
                         count(self::COLUMNS),
                         null,
@@ -178,8 +254,10 @@ class EmployeeDirectoryWorkbook
                     $managerEmail = $this->cleanText($managerEmail);
                     $managerEmail = $managerEmail !== null ? strtolower($managerEmail) : null;
                     $password = $this->cleanText($password);
+                    $position = $this->cleanText($position);
+                    $whatsapp = $this->cleanText($whatsapp);
 
-                    if ($nik === null && $name === null && $email === '' && $roleRaw === null) {
+                    if ($email === '' && array_filter($cells, fn (mixed $value): bool => $this->cleanText($value) !== null) === []) {
                         continue;
                     }
 
@@ -187,12 +265,12 @@ class EmployeeDirectoryWorkbook
                         throw new InvalidArgumentException('Maksimal '.self::MAX_ROWS.' karyawan per file. Pecah file menjadi beberapa bagian.');
                     }
 
-                    if ($name === null || mb_strlen($name) > 150) {
-                        throw new InvalidArgumentException("Baris $line: nama wajib diisi (maksimal 150 karakter).");
+                    if (mb_strlen($name ?? '') > 150) {
+                        throw new InvalidArgumentException("Baris $line: nama maksimal 150 karakter.");
                     }
 
-                    if (($department !== null && mb_strlen($department) > 150) || ($team !== null && mb_strlen($team) > 150)) {
-                        throw new InvalidArgumentException("Baris $line: nama departemen/tim maksimal 150 karakter.");
+                    if (max(mb_strlen($department ?? ''), mb_strlen($team ?? ''), mb_strlen($position ?? '')) > 150) {
+                        throw new InvalidArgumentException("Baris $line: nama departemen, tim, dan jabatan maksimal 150 karakter.");
                     }
 
                     if (! filter_var($email, FILTER_VALIDATE_EMAIL) || isset($rows[$email])) {
@@ -208,12 +286,12 @@ class EmployeeDirectoryWorkbook
                     }
 
                     $role = $this->parseRole($roleRaw);
-                    if ($role === null) {
+                    if ($roleRaw !== null && $role === null) {
                         throw new InvalidArgumentException("Baris $line: peran harus salah satu dari member, sme, hr_admin, manager, atau super_admin.");
                     }
 
-                    if ($team !== null && $department === null) {
-                        throw new InvalidArgumentException("Baris $line: departemen wajib diisi jika tim diisi.");
+                    if ($whatsapp !== null && ! preg_match('/^\+?[0-9]{8,16}$/D', $whatsapp)) {
+                        throw new InvalidArgumentException("Baris $line: nomor WhatsApp harus berisi 8–16 angka dengan awalan + opsional.");
                     }
 
                     if ($managerEmail !== null && ! filter_var($managerEmail, FILTER_VALIDATE_EMAIL)) {
@@ -233,6 +311,8 @@ class EmployeeDirectoryWorkbook
                         'team' => $team,
                         'manager_email' => $managerEmail,
                         'password' => $password,
+                        'position' => $position,
+                        'whatsapp' => $whatsapp,
                     ];
                 }
 

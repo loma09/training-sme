@@ -39,6 +39,13 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
                             <h2>{selected.title}</h2>
                             <span className="format-badge">{selected.original ? 'PowerPoint' : 'PDF'}</span>
                         </div>
+                        {activeModule.testHref && (
+                            <p className="module-test-entry">
+                                <Link href={activeModule.testHref} className="outline-test">
+                                    {activeModule.result?.attempts ? 'Lihat hasil post-test modul ini' : 'Mulai post-test modul ini'}
+                                </Link>
+                            </p>
+                        )}
                         <Suspense fallback={<div className="reader-loading">Memuat pemutar materi…</div>}>
                             <PdfReader key={selected.id} url={selected.pdf} title={selected.title} />
                         </Suspense>
@@ -66,32 +73,42 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
 
                     <aside className="outline" aria-labelledby="outline-title">
                         <h2 id="outline-title" tabIndex={-1}>Modul training</h2>
-                        {modules.map((module) => (
-                            <section className="outline-module" key={module.id ?? 'general'}>
-                                <h3>{module.title}</h3>
-                                <ul>
-                                    {module.materials.map((item) => (
-                                        <li key={item.id}>
-                                            <Link href={item.href} aria-current={item.id === selectedId ? 'page' : undefined}>
-                                                <span>
-                                                    {item.title}
-                                                    <small>{item.original ? 'PowerPoint' : 'PDF'}</small>
-                                                </span>
+                        <div key={activeModule.id ?? 'general'}>
+                            {modules.map((module) => (
+                                <details
+                                    className="outline-module"
+                                    key={module.id ?? 'general'}
+                                    open={module.id === activeModule.id}
+                                    data-active={module.id === activeModule.id}
+                                >
+                                    <summary className="outline-module-toggle">
+                                        <span className="outline-module-title">{module.title}</span>
+                                        {module.result?.status === 'passed' && <span className="outline-module-status">Lulus</span>}
+                                    </summary>
+                                    <ul>
+                                        {module.materials.map((item) => (
+                                            <li key={item.id}>
+                                                <Link href={item.href} aria-current={item.id === selectedId ? 'page' : undefined}>
+                                                    <span>
+                                                        {item.title}
+                                                        <small>{item.original ? 'PowerPoint' : 'PDF'}</small>
+                                                    </span>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    {module.testHref && (
+                                        <div className="outline-test-wrap">
+                                            <Link href={module.testHref} className="outline-test">
+                                                {module.result?.status === 'passed' ? 'Lulus · Lihat hasil' :
+                                                    module.result?.attempts ? 'Lihat hasil post-test modul' : 'Mulai post-test modul'}
                                             </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                                {module.testHref && (
-                                    <div className="outline-test-wrap">
-                                        <Link href={module.testHref} className="outline-test">
-                                            {module.result?.status === 'passed' ? 'Lulus · Lihat hasil' :
-                                                module.result?.attempts ? 'Lihat hasil post-test modul' : 'Mulai post-test modul'}
-                                        </Link>
-                                    </div>
-                                )}
-                                {module.result && !module.testHref && <p className="outline-deadline">Post-test modul belum tersedia</p>}
-                            </section>
-                        ))}
+                                        </div>
+                                    )}
+                                    {module.result && !module.testHref && <p className="outline-deadline">Post-test modul belum tersedia</p>}
+                                </details>
+                            ))}
+                        </div>
                         {hasTest && (
                             <div className="outline-test-wrap">
                                 <Link href={batch.testHref} className="outline-test">
