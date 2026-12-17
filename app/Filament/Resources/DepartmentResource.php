@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Models\Department;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -19,7 +20,7 @@ class DepartmentResource extends Resource
 
     protected static ?string $modelLabel = 'Departemen';
 
-    protected static ?string $pluralModelLabel = 'Departemen';
+    protected static ?string $pluralModelLabel = 'Departemen & Jabatan';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Master data';
 
@@ -37,9 +38,15 @@ class DepartmentResource extends Resource
         return $table->defaultSort('name')->recordTitleAttribute('name')
             ->columns([
                 TextColumn::make('name')->label('Nama departemen')->searchable()->sortable(),
+                TextColumn::make('employees_count')->label('Karyawan')->counts('employees')->sortable(),
+                TextColumn::make('positions_count')->label('Jabatan')->counts('positions')->sortable(),
                 TextColumn::make('teams_count')->label('Tim')->counts('teams')->sortable(),
             ])
-            ->recordActions([EditAction::make()]);
+            ->recordActions([
+                Action::make('addPosition')->label('Tambah jabatan')
+                    ->url(fn (Department $record): string => PositionResource::getUrl(parameters: ['departemen' => $record->id, 'action' => 'create'])),
+                EditAction::make()->label('Ganti nama'),
+            ]);
     }
 
     public static function getPages(): array

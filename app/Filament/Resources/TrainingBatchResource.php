@@ -11,7 +11,7 @@ use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingTransition;
-use App\Filament\Resources\TrainingBatchResource\RelationManagers\QuestionsRelationManager;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
 use App\Models\TrainingBatch;
 use App\Models\User;
 use BackedEnum;
@@ -164,13 +164,6 @@ class TrainingBatchResource extends Resource
             ]);
     }
 
-    public static function getRelations(): array
-    {
-        return [
-            QuestionsRelationManager::class,
-        ];
-    }
-
     public static function getPages(): array
     {
         return [
@@ -180,6 +173,7 @@ class TrainingBatchResource extends Resource
             'results' => TrainingResults::route('/{record}/hasil'),
             'materials' => TrainingMaterials::route('/{record}/materi'),
             'modules' => TrainingModules::route('/{record}/modul'),
+            'questions' => TrainingQuestions::route('/{record}/soal'),
             'attendance' => SmeAttendance::route('/{record}/kehadiran-sme'),
             'transition' => TrainingTransition::route('/{record}/data-transisi'),
         ];

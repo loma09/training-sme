@@ -231,7 +231,7 @@ class TrainingPhaseOneTest extends TestCase
 
         $this->assertSame(TrainingRole::Manager, $manager->role);
         $this->assertTrue($member->must_change_password);
-        $this->assertFalse($manager->must_change_password);
+        $this->assertTrue($manager->must_change_password);
         $this->assertSame($manager->id, $member->manager_id);
         $this->assertSame('Produksi', $member->department->name);
         $this->assertSame('Line A', $member->team->name);

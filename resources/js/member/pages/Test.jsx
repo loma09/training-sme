@@ -2,7 +2,7 @@ import { Link, useForm } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import Shell, { CourseTabs } from '../Shell';
 
-export default function Test({ batch, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue }) {
+export default function Test({ batch, moduleTitle, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue }) {
     const form = useForm({ answers: {} });
     const [step, setStep] = useState(0);
     const [review, setReview] = useState(false);
@@ -43,10 +43,10 @@ export default function Test({ batch, attempts, latest, remaining, passed, passS
                 Kembali ke Training Saya
             </Link>
             <header className="course-heading"><h1>{batch.title}</h1></header>
-            <CourseTabs batch={batch} active="test" />
+            <CourseTabs batch={batch} active="test" hasTest={!moduleTitle} />
             <div className="quiz-layout">
                 <section className="quiz-paper" aria-labelledby="test-title">
-                    <h2 id="test-title">Post-test</h2>
+                    <h2 id="test-title">{moduleTitle ? 'Post-test ' + moduleTitle : 'Post-test'}</h2>
                     {firstError && <p role="alert" className="form-error">{Array.isArray(firstError) ? firstError[0] : firstError}</p>}
                     {deadlinePassed && (
                         <div className="test-deadline-notice">
@@ -69,6 +69,9 @@ export default function Test({ batch, attempts, latest, remaining, passed, passS
                             </section>
                             {remaining > 0 && !passed && !deadlinePassed && (
                                 <button type="button" className="primary" onClick={() => setRetry(true)}>Kerjakan ulang</button>
+                            )}
+                            {passed && moduleTitle && (
+                                <Link href={batch.href} className="outline-test">Kembali ke daftar modul</Link>
                             )}
                             <details className="attempt-history">
                                 <summary>

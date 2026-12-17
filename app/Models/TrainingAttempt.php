@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['number', 'score', 'answers'])]
+#[Fillable(['number', 'score', 'answers', 'training_module_id'])]
 class TrainingAttempt extends Model
 {
     public const PASS_SCORE = 70;

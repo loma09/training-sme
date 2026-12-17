@@ -15,6 +15,11 @@ enum TrainingRole: string
         return [self::Member, self::HrAdmin, self::Sme];
     }
 
+    public static function passwordSetupRoles(): array
+    {
+        return [...self::learnerRoles(), self::Manager];
+    }
+
     public function canManageTraining(): bool
     {
         return in_array($this, [self::HrAdmin, self::Sme], true);

@@ -91,9 +91,10 @@ class TrainingMaterials extends ManageRelatedRecords
             ->emptyStateHeading('Belum ada materi')
             ->headerActions([
                 Action::make('modules')
-                    ->label('Kelola modul')
-                    ->authorize(fn (): bool => Gate::allows('update', $this->getRecord()))
+                    ->label('Modul')
                     ->url(fn (): string => TrainingBatchResource::getUrl('modules', ['record' => $this->getRecord()])),
+                Action::make('questions')->label('Soal post-test')
+                    ->url(fn (): string => TrainingBatchResource::getUrl('questions', ['record' => $this->getRecord()])),
                 $this->materialAction('addMaterial', 'Unggah materi', creating: true),
             ])
             ->recordActions([
@@ -117,23 +118,6 @@ class TrainingMaterials extends ManageRelatedRecords
                     ])),
                 $this->materialAction('editMaterial', 'Revisi materi')
                     ->fillForm(fn (TrainingMaterial $record): array => $record->only(['title', 'training_module_id'])),
-                Action::make('moveMaterial')
-                    ->label('Atur modul')
-                    ->authorize(fn (): bool => Gate::allows('update', $this->getRecord()))
-                    ->fillForm(fn (TrainingMaterial $record): array => $record->only('training_module_id'))
-                    ->schema([$this->moduleSelect()])
-                    ->action(function (array $data, TrainingMaterial $record): void {
-                        $batch = $this->getRecord();
-                        Gate::authorize('update', $batch);
-
-                        DB::transaction(function () use ($batch, $record, $data): void {
-                            $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($batch->getKey());
-                            $batch->materials()->findOrFail($record->id)
-                                ->update(['training_module_id' => $data['training_module_id'] ?? null]);
-                        });
-
-                        Notification::make()->success()->title('Modul materi diperbarui')->send();
-                    }),
                 $this->reviewAction('approveMaterial', 'Setujui', TrainingMaterial::APPROVED),
                 $this->reviewAction('rejectMaterial', 'Tolak', TrainingMaterial::REJECTED),
             ]);
@@ -144,7 +128,9 @@ class TrainingMaterials extends ManageRelatedRecords
         return Select::make('training_module_id')
             ->label('Modul')
             ->placeholder('Materi umum')
-            ->options(fn (): array => $this->getRecord()->modules()->pluck('title', 'id')->all())
+            ->options(fn (): array => $this->getRecord()->modules()->get()
+                ->filter(fn ($module): bool => Gate::allows('editModule', [$this->getRecord(), $module]))
+                ->pluck('title', 'id')->all())
             ->rules(fn (): array => [Rule::exists('training_modules', 'id')->where('training_batch_id', $this->getRecord()->id)]);
     }
 

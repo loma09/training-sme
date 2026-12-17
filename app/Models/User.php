@@ -14,7 +14,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
 
-#[Fillable(['name', 'email', 'password', 'employee_number', 'department_id', 'team_id', 'manager_id'])]
+#[Fillable(['name', 'email', 'password', 'employee_number', 'department_id', 'team_id', 'manager_id', 'position_id', 'whatsapp_number'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -33,7 +33,7 @@ class User extends Authenticatable implements FilamentUser
     public function setEmployeePassword(string $password): void
     {
         $this->password = Hash::make($password);
-        $this->must_change_password = in_array($this->role, TrainingRole::learnerRoles(), true);
+        $this->must_change_password = in_array($this->role, TrainingRole::passwordSetupRoles(), true);
     }
 
     public function department(): BelongsTo
@@ -44,6 +44,11 @@ class User extends Authenticatable implements FilamentUser
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    public function position(): BelongsTo
+    {
+        return $this->belongsTo(Position::class);
     }
 
     public function manager(): BelongsTo

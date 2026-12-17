@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Department;
+use App\Models\Position;
 use App\Models\Team;
 use App\Models\TrainingCategory;
 use App\Observers\TrainingAuditObserver;
@@ -29,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Department::class, OrganizationPolicy::class);
+        Gate::policy(Position::class, OrganizationPolicy::class);
         Gate::policy(Team::class, OrganizationPolicy::class);
         Gate::policy(TrainingCategory::class, OrganizationPolicy::class);
 

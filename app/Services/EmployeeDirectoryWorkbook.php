@@ -81,6 +81,9 @@ class EmployeeDirectoryWorkbook
                     'department_id' => $departmentId,
                     'team_id' => $teamId,
                 ]);
+                if ($user->isDirty('department_id')) {
+                    $user->position_id = null;
+                }
                 $user->role = $row['role'];
 
                 if ($row['password'] !== null) {

@@ -46,9 +46,14 @@ class TrainingMaterialStorage
             $saved = DB::transaction(function () use ($batch, $record, $title, $paths, $moduleId): TrainingMaterial {
                 $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($batch->getKey());
 
+                $module = $moduleId === null ? null : $batch->modules()->findOrFail($moduleId);
+                if ($module !== null) {
+                    Gate::authorize('editModule', [$batch, $module]);
+                }
+
                 $submission = [
                     'title' => $title,
-                    'training_module_id' => $moduleId === null ? null : $batch->modules()->findOrFail($moduleId)->id,
+                    'training_module_id' => $module?->id,
                     'status' => TrainingMaterial::PENDING,
                     'submitted_by_id' => auth()->id(),
                     'submitted_at' => now(),

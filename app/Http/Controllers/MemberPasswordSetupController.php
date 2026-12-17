@@ -47,7 +47,7 @@ class MemberPasswordSetupController extends Controller
 
         $updated = DB::transaction(function () use ($member, $data): User {
             $current = User::query()->lockForUpdate()->findOrFail($member->id);
-            abort_unless(in_array($current->role, TrainingRole::learnerRoles(), true) && $current->deactivated_at === null
+            abort_unless(in_array($current->role, TrainingRole::passwordSetupRoles(), true) && $current->deactivated_at === null
                 && $current->must_change_password && hash_equals($current->getAuthPassword(), $member->getAuthPassword()), 403);
 
             if (Hash::check($data['password'], $current->getAuthPassword())) {

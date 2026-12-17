@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\UserResource\Pages;
 
 use App\Filament\Resources\UserResource;
+use App\Filament\Widgets\EmployeeDirectoryStats;
 use App\Models\User;
 use App\Services\EmployeeDirectoryWorkbook;
 use Filament\Actions\Action;
@@ -18,6 +19,16 @@ use OpenSpout\Common\Exception\OpenSpoutException;
 class ListUsers extends ListRecords
 {
     protected static string $resource = UserResource::class;
+
+    public function getSubheading(): ?string
+    {
+        return 'Direktori karyawan, jabatan, dan atasan langsung.';
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [EmployeeDirectoryStats::class];
+    }
 
     protected function getHeaderActions(): array
     {

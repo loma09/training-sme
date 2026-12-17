@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\TrainingRole;
 use App\Filament\Pages\TrainingBackups;
 use App\Http\Controllers\EmployeeImportTemplateController;
 use App\Http\Controllers\MemberLoginController;
@@ -12,6 +13,8 @@ use App\Http\Controllers\TrainingTransitionTemplateController;
 use App\Http\Middleware\EnsureActiveTrainingAccount;
 use App\Http\Middleware\EnsureMember;
 use App\Http\Middleware\MemberInertia;
+use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -46,15 +49,36 @@ Route::prefix('member')->name('member.recovery.')->middleware(MemberInertia::cla
     Route::post('/reset-kata-sandi', [MemberPasswordResetController::class, 'reset'])->middleware('throttle:5,1,member-recovery-update:')->name('update');
 });
 
-Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureMember::class, EnsureActiveTrainingAccount::class])->group(function (): void {
+Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureActiveTrainingAccount::class])->group(function (): void {
+    Route::get('/tim', function (Request $request) {
+        abort_unless($request->user()->role === TrainingRole::Manager, 403);
+
+        return Inertia::render('Team', ['employees' => User::query()
+            ->where('manager_id', $request->user()->id)
+            ->whereNull('deactivated_at')->with(['department:id,name', 'position:id,name'])
+            ->orderBy('name')->get(['id', 'name', 'department_id', 'position_id'])
+            ->map(fn (User $employee): array => [
+                'id' => $employee->id,
+                'name' => $employee->name,
+                'department' => $employee->department?->name,
+                'position' => $employee->position?->name,
+            ]),
+        ]);
+    })->name('team');
+
     Route::get('/kata-sandi-baru', [MemberPasswordSetupController::class, 'show'])->name('password.setup');
     Route::post('/kata-sandi-baru', [MemberPasswordSetupController::class, 'store'])
         ->middleware('throttle:6,1')->name('password.store');
-    Route::get('/', [MemberTrainingController::class, 'index'])->name('index');
     Route::post('/logout', [MemberLoginController::class, 'destroy'])->name('logout');
+});
+
+Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureMember::class, EnsureActiveTrainingAccount::class])->group(function (): void {
+    Route::get('/', [MemberTrainingController::class, 'index'])->name('index');
     Route::get('/training/{batch}', [MemberTrainingController::class, 'materials'])->name('materials');
     Route::get('/training/{batch}/materi/{material}/pdf', [MemberTrainingController::class, 'pdf'])->whereNumber('material')->name('pdf');
     Route::get('/training/{batch}/materi/{material}/powerpoint', [MemberTrainingController::class, 'original'])->whereNumber('material')->name('original');
+    Route::get('/training/{batch}/modul/{module}/tes', [MemberTrainingController::class, 'test'])->name('module.test');
+    Route::post('/training/{batch}/modul/{module}/tes', [MemberTrainingController::class, 'submit'])->name('module.submit');
     Route::get('/training/{batch}/tes', [MemberTrainingController::class, 'test'])->name('test');
     Route::post('/training/{batch}/tes', [MemberTrainingController::class, 'submit'])->name('submit');
 });

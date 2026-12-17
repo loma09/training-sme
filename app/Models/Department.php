@@ -9,6 +9,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name'])]
 class Department extends Model
 {
+    public function employees(): HasMany
+    {
+        return $this->hasMany(User::class);
+    }
+
+    public function positions(): HasMany
+    {
+        return $this->hasMany(Position::class);
+    }
+
     public function teams(): HasMany
     {
         return $this->hasMany(Team::class);

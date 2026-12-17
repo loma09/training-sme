@@ -21,7 +21,7 @@ class EnsureActiveTrainingAccount
             return redirect()->route('login');
         }
 
-        if ($user->must_change_password && in_array($user->role, TrainingRole::learnerRoles(), true)
+        if ($user->must_change_password && in_array($user->role, TrainingRole::passwordSetupRoles(), true)
             && ! $request->routeIs('member.password.*', 'member.logout')) {
             return redirect()->route('member.password.setup', status: 303);
         }

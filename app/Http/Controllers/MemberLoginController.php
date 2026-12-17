@@ -20,7 +20,7 @@ class MemberLoginController extends Controller
         ]);
 
         $guard = Auth::guard('web');
-        $roles = [...TrainingRole::learnerRoles(), TrainingRole::SuperAdmin];
+        $roles = [...TrainingRole::passwordSetupRoles(), TrainingRole::SuperAdmin];
         if (! $guard->attempt($credentials + ['role' => array_column($roles, 'value'), 'deactivated_at' => null])) {
             throw ValidationException::withMessages(['email' => 'Email atau kata sandi tidak sesuai.']);
         }
@@ -32,7 +32,11 @@ class MemberLoginController extends Controller
             return Inertia::location(route('filament.admin.pages.dashboard'));
         }
 
-        return to_route($user->must_change_password ? 'member.password.setup' : 'member.index');
+        if ($user->must_change_password) {
+            return to_route('member.password.setup');
+        }
+
+        return to_route($user->role === TrainingRole::Manager ? 'member.team' : 'member.index');
     }
 
     public function destroy(Request $request): RedirectResponse

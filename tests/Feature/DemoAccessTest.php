@@ -92,6 +92,29 @@ class DemoAccessTest extends TestCase
         $this->get('/member/kelola/batch-training')->assertForbidden();
     }
 
+    public function test_manager_can_set_an_initial_password_and_view_only_direct_reports(): void
+    {
+        $this->withoutVite();
+        $manager = User::factory()->make();
+        $manager->role = TrainingRole::Manager;
+        $manager->setEmployeePassword('Atasan!Awal239');
+        $manager->save();
+        User::factory()->create(['name' => 'Bawahan Langsung', 'manager_id' => $manager->id]);
+        User::factory()->create(['name' => 'Bukan Bawahan']);
+
+        $this->post('/member/login', ['email' => $manager->email, 'password' => 'Atasan!Awal239'])
+            ->assertRedirect('/member/kata-sandi-baru');
+        $this->get('/member/tim')->assertRedirect('/member/kata-sandi-baru');
+        $this->post('/member/kata-sandi-baru', [
+            'password' => 'Atasan!Baru638',
+            'password_confirmation' => 'Atasan!Baru638',
+        ])->assertRedirect('/member');
+        $this->get('/member')->assertRedirect('/member/tim');
+        $this->get('/member/tim')->assertOk()->assertSee('Bawahan Langsung')->assertDontSee('Bukan Bawahan');
+        $this->get('/admin')->assertForbidden();
+        $this->post('/member/logout')->assertRedirect('/member/login');
+    }
+
     public static function panelAccessByRole(): array
     {
         return [

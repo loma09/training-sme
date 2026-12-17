@@ -7,7 +7,7 @@ use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\EditTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
-use App\Filament\Resources\TrainingBatchResource\RelationManagers\QuestionsRelationManager;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
 use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
@@ -232,38 +232,48 @@ class TrainingBatchTest extends TestCase
         $this->actingAs($member, 'web')->get($fileUrl)->assertOk();
     }
 
-    public function test_hr_can_manage_modules_and_move_approved_material_within_the_batch(): void
+    public function test_only_attended_smes_can_manage_their_own_modules(): void
     {
         $this->withoutVite();
         $this->usePanel(TrainingRole::HrAdmin);
         $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
-        $other = TrainingBatch::create(['title' => 'Batch lain', 'scheduled_on' => today()]);
-        $foreignModule = $other->modules()->create(['title' => 'Modul lain', 'position' => 1]);
-        $material = $batch->materials()->create(['title' => 'File lama', 'pdf_path' => 'training/old.pdf', 'position' => 1]);
+        $sme = $this->user(TrainingRole::Sme);
+        $otherSme = $this->user(TrainingRole::Sme);
+        $unassigned = $this->user(TrainingRole::Sme);
+        foreach ([$sme, $otherSme] as $author) {
+            $batch->assignments()->create(['sme_id' => $author->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
+        }
+
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('addModule')->table());
+
+        $url = "/member/kelola/batch-training/{$batch->id}/modul";
+        $this->actingAs($unassigned, 'web')->get($url)->assertNotFound();
+        $this->actingAs($sme, 'web');
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('addModule')->table());
+
+        foreach ([$sme, $otherSme] as $author) {
+            $batch->smeSessions()->create([
+                'sme_id' => $author->id, 'number' => 1, 'scheduled_on' => today(), 'status' => SmeTrainingSession::ATTENDED,
+            ]);
+        }
 
         $page = Livewire::test(TrainingModules::class, ['record' => $batch->id]);
         $page->callAction(TestAction::make('addModule')->table(), ['title' => 'Pengenalan', 'position' => 2])
             ->assertHasNoActionErrors();
         $module = $batch->modules()->sole();
-        $page->callAction(TestAction::make('editModule')->table($module), ['title' => 'Dasar-dasar', 'position' => 1])
+        $this->assertSame($sme->id, $module->authored_by_id);
+
+        $this->actingAs($otherSme, 'web');
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('editModule')->table($module));
+
+        $this->actingAs($sme, 'web');
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])
+            ->callAction(TestAction::make('editModule')->table($module), ['title' => 'Dasar-dasar', 'position' => 1])
             ->assertHasNoActionErrors();
         $this->assertSame('Dasar-dasar', $module->refresh()->title);
-
-        $page = Livewire::test(TrainingMaterials::class, ['record' => $batch->id]);
-        $page->callAction(TestAction::make('moveMaterial')->table($material), ['training_module_id' => $foreignModule->id])
-            ->assertHasActionErrors(['training_module_id']);
-        $this->assertNull($material->refresh()->training_module_id);
-
-        $page->fillForm(['training_module_id' => $module->id])
-            ->callMountedAction()
-            ->assertHasNoActionErrors();
-
-        $this->assertSame($module->id, $material->refresh()->training_module_id);
-        $this->assertSame(TrainingMaterial::APPROVED, $material->status);
-        $url = "/member/kelola/batch-training/{$batch->id}/modul";
-        $sme = $this->user(TrainingRole::Sme);
-        $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
-        $this->actingAs($sme, 'web')->get($url)->assertForbidden();
     }
 
     public function test_hr_and_sme_can_participate_when_assigned_to_another_sme(): void
@@ -294,17 +304,29 @@ class TrainingBatchTest extends TestCase
         $this->actingAs($mentor, 'web')->get($url)->assertNotFound();
     }
 
-    public function test_hr_can_create_and_edit_questions_with_one_answer_key(): void
+    public function test_sme_can_author_questions_for_their_module_while_hr_can_only_read(): void
     {
         $this->usePanel(TrainingRole::HrAdmin);
-        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
-        Repeater::fake();
-        $manager = Livewire::test(QuestionsRelationManager::class, [
-            'ownerRecord' => $batch, 'pageClass' => EditTrainingBatch::class,
-        ]);
+        $hr = auth()->user();
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $sme = $this->user(TrainingRole::Sme);
+        $otherSme = $this->user(TrainingRole::Sme);
+        foreach ([$sme, $otherSme] as $author) {
+            $batch->assignments()->create(['sme_id' => $author->id, 'member_id' => $this->user(TrainingRole::Member)->id]);
+            $batch->smeSessions()->create([
+                'sme_id' => $author->id, 'number' => 1, 'scheduled_on' => today(), 'status' => SmeTrainingSession::ATTENDED,
+            ]);
+        }
+        $module = $batch->modules()->create(['title' => 'Pengenalan', 'position' => 1, 'authored_by_id' => $sme->id]);
         $action = TestAction::make('addQuestion')->table();
+        Repeater::fake();
+        Livewire::test(TrainingQuestions::class, ['record' => $batch->id])->assertActionHidden($action);
+
+        $this->actingAs($sme, 'web');
+        $manager = Livewire::test(TrainingQuestions::class, ['record' => $batch->id]);
 
         $manager->callAction($action, [
+            'training_module_id' => $module->id,
             'prompt' => 'Pilih jawaban',
             'options' => [['text' => 'Satu', 'correct' => true], ['text' => 'Dua', 'correct' => true]],
         ])->assertHasActionErrors(['options']);
@@ -312,6 +334,7 @@ class TrainingBatchTest extends TestCase
 
         $manager->call('unmountAction');
         $manager->callAction($action, [
+            'training_module_id' => $module->id,
             'prompt' => 'Pilih jawaban',
             'options' => [['text' => 'Satu', 'correct' => false], ['text' => 'Dua', 'correct' => true]],
         ])->assertHasNoActionErrors();
@@ -327,6 +350,16 @@ class TrainingBatchTest extends TestCase
 
         $this->assertSame('Pertanyaan revisi', $question->refresh()->prompt);
         $this->assertSame(0, $question->correct_index);
+        $this->assertSame($module->id, $question->training_module_id);
+        $this->assertSame($sme->id, $question->authored_by_id);
+
+        $this->actingAs($otherSme, 'web');
+        Livewire::test(TrainingQuestions::class, ['record' => $batch->id])->assertCanNotSeeTableRecords([$question]);
+
+        $this->actingAs($hr, 'web');
+        Livewire::test(TrainingQuestions::class, ['record' => $batch->id])
+            ->assertCanSeeTableRecords([$question])
+            ->assertActionHidden(TestAction::make('editQuestion')->table($question));
     }
 
     private function usePanel(TrainingRole $role): void

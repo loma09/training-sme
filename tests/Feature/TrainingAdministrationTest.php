@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\TrainingRole;
+use App\Filament\Resources\PositionResource\Pages\ListPositions;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Department;
+use App\Models\Position;
 use App\Models\Team;
 use App\Models\TrainingAuditEntry;
 use App\Models\TrainingBatch;
@@ -100,6 +102,7 @@ class TrainingAdministrationTest extends TestCase
         $team = Team::create(['name' => 'Shift pagi', 'department_id' => $department->id]);
         $otherTeam = Team::create(['name' => 'Gudang', 'department_id' => $otherDepartment->id]);
         $manager = $this->employee(TrainingRole::Manager);
+        $position = $department->positions()->create(['name' => 'Operator']);
         $form = [
             'name' => 'Peserta baru',
             'email' => 'peserta-baru@example.test',
@@ -107,6 +110,8 @@ class TrainingAdministrationTest extends TestCase
             'password' => 'password-uji-aman',
             'department_id' => $department->id,
             'team_id' => $team->id,
+            'position_id' => $position->id,
+            'whatsapp_number' => '+6281200000000',
             'manager_id' => $manager->id,
             'role' => TrainingRole::Member->value,
         ];
@@ -119,6 +124,8 @@ class TrainingAdministrationTest extends TestCase
         $employee = User::whereEmail($form['email'])->firstOrFail();
         $this->assertTrue(Hash::check($form['password'], $employee->password));
         $this->assertTrue($employee->manager->is($manager));
+        $this->assertTrue($employee->position->is($position));
+        $this->assertSame('+6281200000000', $employee->whatsapp_number);
 
         Livewire::test(ListUsers::class)
             ->callAction(TestAction::make('edit')->table($employee), [
@@ -126,8 +133,30 @@ class TrainingAdministrationTest extends TestCase
             ])->assertHasNoActionErrors();
 
         $this->assertNull($employee->refresh()->team_id);
+        $this->assertNull($employee->position_id);
         $this->assertTrue(Hash::check($form['password'], $employee->password));
         $this->assertSame('Nama revisi', $employee->name);
+    }
+
+    public function test_position_hierarchy_supports_reporting_across_departments_and_rejects_cycles(): void
+    {
+        $this->actingAs($this->employee(TrainingRole::HrAdmin), 'web');
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $operations = Department::create(['name' => 'Produksi']);
+        $quality = Department::create(['name' => 'Mutu']);
+        $head = $operations->positions()->create(['name' => 'Kepala Produksi']);
+
+        Livewire::test(ListPositions::class)
+            ->callAction('create', ['department_id' => $quality->id, 'name' => 'Pengawas Mutu', 'reports_to_id' => $head->id])
+            ->assertHasNoActionErrors();
+        $supervisor = Position::where('name', 'Pengawas Mutu')->sole();
+        $this->assertTrue($supervisor->reportsTo->is($head));
+
+        Livewire::test(ListPositions::class)
+            ->callAction(TestAction::make('edit')->table($head), ['reports_to_id' => $supervisor->id])
+            ->assertHasActionErrors(['reports_to_id']);
+        $this->assertNull($head->refresh()->reports_to_id);
+        $this->get('/member/kelola/departemen')->assertOk();
     }
 
     private function employee(TrainingRole $role = TrainingRole::Member): User

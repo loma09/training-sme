@@ -15,7 +15,7 @@ class CreateTrainingBatch extends CreateRecord
     protected function handleRecordCreation(array $data): TrainingBatch
     {
         return DB::transaction(function () use ($data): TrainingBatch {
-            $batch = TrainingBatch::create(Arr::except($data, 'assignments'));
+            $batch = TrainingBatch::create([...Arr::except($data, 'assignments'), 'post_test_by_module' => true]);
             $batch->syncAssignments($data['assignments']);
 
             return $batch;

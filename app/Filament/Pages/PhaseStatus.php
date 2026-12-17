@@ -62,7 +62,7 @@ class PhaseStatus extends Page
                     'Pembuatan otomatis tugas evaluasi perilaku Bulan 1, 2, dan 3 setelah member lulus post-test',
                     'Pengingat terjadwal, penandaan status Overdue, dan status Completed otomatis',
                     'Dashboard dan laporan kepatuhan lengkap per peran (termasuk Atasan) dengan ekspor Excel & PDF',
-                    'Pemolesan PWA (manifest, service worker) untuk akses mobile',
+                    'Penyempurnaan pengalaman PWA di perangkat karyawan. Instalasi portal dan halaman saat koneksi putus sudah tersedia.',
                 ],
             ],
         ];

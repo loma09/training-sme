@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 #[Fillable(['sme_id', 'member_id'])]
 class TrainingAssignment extends Model
@@ -44,9 +45,52 @@ class TrainingAssignment extends Model
 
     public function postTestStatus(TrainingBatch $batch): string
     {
-        $status = TrainingAttempt::statusForScore($this->latestAttempt?->score);
+        if ($batch->post_test_by_module) {
+            $modules = $this->moduleResults($batch);
+            $status = match (true) {
+                $modules->isNotEmpty() && $modules->every(fn (array $module): bool => $module['status'] === 'passed') => 'passed',
+                $modules->contains(fn (array $module): bool => $module['attempts'] > 0) => 'failed',
+                default => 'untaken',
+            };
+        } else {
+            $status = TrainingAttempt::statusForScore($this->latestAttempt?->score);
+        }
+
 
         return $status !== 'passed' && $this->postTestDeadlinePassed($batch) ? 'overdue' : $status;
+    }
+
+    public function moduleResults(TrainingBatch $batch): Collection
+    {
+        $attempts = $this->moduleAttempts->groupBy('training_module_id');
+
+        return $batch->modules->keyBy('id')->map(function (TrainingModule $module) use ($attempts): array {
+            $history = $attempts->get($module->id, collect());
+            $score = $history->first()?->score;
+
+            return [
+                'name' => $module->title,
+                'score' => $score,
+                'attempts' => $history->count(),
+                'status' => TrainingAttempt::statusForScore($score),
+            ];
+        });
+    }
+
+    public function canExtendPostTest(TrainingBatch $batch): bool
+    {
+        if ($batch->post_test_due_on === null) {
+            return false;
+        }
+
+        if ($batch->post_test_by_module) {
+            return $this->moduleResults($batch)->contains(fn (array $module): bool => $module['status'] !== 'passed'
+                && $module['attempts'] < TrainingAttempt::ATTEMPT_LIMIT);
+        }
+
+        $latest = $this->latestAttempt;
+
+        return $latest === null || ($latest->score < TrainingAttempt::PASS_SCORE && $latest->number < TrainingAttempt::ATTEMPT_LIMIT);
     }
 
     public function member(): BelongsTo
@@ -64,7 +108,7 @@ class TrainingAssignment extends Model
     {
         if ($status === 'overdue') {
             $query->withExpiredPostTestDeadline()
-                ->whereDoesntHave('latestAttempt', fn (Builder $attempt) => $attempt->where('score', '>=', TrainingAttempt::PASS_SCORE));
+                ->whereNot(fn (Builder $assignment) => $assignment->withPassedPostTest());
 
             return;
         }
@@ -74,11 +118,31 @@ class TrainingAssignment extends Model
         }
 
         match ($status) {
-            'passed' => $query->whereHas('latestAttempt', fn (Builder $attempt) => $attempt->where('score', '>=', TrainingAttempt::PASS_SCORE)),
-            'failed' => $query->whereHas('latestAttempt', fn (Builder $attempt) => $attempt->where('score', '<', TrainingAttempt::PASS_SCORE)),
+            'passed' => $query->withPassedPostTest(),
+            'failed' => $query->whereHas('attempts')->whereNot(fn (Builder $assignment) => $assignment->withPassedPostTest()),
             'untaken' => $query->whereDoesntHave('attempts'),
             default => null,
         };
+    }
+
+    #[Scope]
+    protected function withPassedPostTest(Builder $query): void
+    {
+        $query->where(function (Builder $assignment): void {
+            $assignment
+                ->where(fn (Builder $legacy) => $legacy
+                    ->whereHas('trainingBatch', fn (Builder $batch) => $batch->where('post_test_by_module', false))
+                    ->whereHas('latestAttempt', fn (Builder $attempt) => $attempt->where('score', '>=', TrainingAttempt::PASS_SCORE)))
+                ->orWhereHas('trainingBatch', fn (Builder $batch) => $batch
+                    ->where('post_test_by_module', true)
+                    ->whereHas('modules')
+                    ->whereDoesntHave('modules', fn (Builder $module) => $module->whereNotExists(
+                        TrainingAttempt::query()->selectRaw('1')
+                            ->whereColumn('training_attempts.training_assignment_id', 'training_assignments.id')
+                            ->whereColumn('training_attempts.training_module_id', 'training_modules.id')
+                            ->where('training_attempts.score', '>=', TrainingAttempt::PASS_SCORE)->toBase(),
+                    )));
+        });
     }
 
     #[Scope]
@@ -97,7 +161,13 @@ class TrainingAssignment extends Model
 
     public function latestAttempt(): HasOne
     {
-        return $this->hasOne(TrainingAttempt::class)->ofMany('number', 'max');
+        return $this->hasOne(TrainingAttempt::class)->ofMany(['number' => 'max'],
+            fn (Builder $attempt) => $attempt->whereNull('training_module_id'));
+    }
+
+    public function moduleAttempts(): HasMany
+    {
+        return $this->attempts()->whereNotNull('training_module_id')->latest('number');
     }
 
     public function attempts(): HasMany

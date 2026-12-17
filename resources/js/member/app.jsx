@@ -3,6 +3,11 @@ import '../../css/member-react.css';
 import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/member-sw.js', { scope: '/member' })
+        .catch((error) => console.warn('PWA Training SME gagal didaftarkan.', error));
+}
+
 const pages = import.meta.glob('./pages/*.jsx');
 
 createInertiaApp({

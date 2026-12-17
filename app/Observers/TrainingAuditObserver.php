@@ -28,10 +28,10 @@ class TrainingAuditObserver
         TrainingBatch::class => ['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location'],
         TrainingAssignment::class => ['training_batch_id', 'sme_id', 'member_id', 'deleted_at', 'post_test_extended_until', 'post_test_extension_reason'],
         SmeTrainingSession::class => ['training_batch_id', 'sme_id', 'previous_session_id', 'number', 'scheduled_on', 'status', 'reason', 'recorded_by_id', 'recorded_at'],
-        TrainingModule::class => ['training_batch_id', 'title', 'position'],
+        TrainingModule::class => ['training_batch_id', 'title', 'position', 'authored_by_id'],
         TrainingMaterial::class => ['training_batch_id', 'training_module_id', 'version', 'title', 'status', 'submitted_by_id', 'reviewed_by_id', 'review_note'],
-        TrainingQuestion::class => ['training_batch_id', 'prompt', 'position'],
-        TrainingAttempt::class => ['training_assignment_id', 'number', 'score'],
+        TrainingQuestion::class => ['training_batch_id', 'training_module_id', 'prompt', 'position', 'authored_by_id'],
+        TrainingAttempt::class => ['training_assignment_id', 'training_module_id', 'number', 'score'],
         TrainingTransitionRecord::class => ['training_assignment_id', 'attendance', 'score', 'imported_by_id'],
     ];
 

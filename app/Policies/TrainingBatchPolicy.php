@@ -6,6 +6,8 @@ use App\Enums\TrainingRole;
 use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
+use App\Models\TrainingModule;
+use App\Models\TrainingQuestion;
 use App\Models\User;
 
 class TrainingBatchPolicy
@@ -44,6 +46,33 @@ class TrainingBatchPolicy
     {
         return $this->isAssignedSme($user, $batch)
             && $batch->smeSessions()->where('sme_id', $user->id)->where('status', SmeTrainingSession::ATTENDED)->exists();
+    }
+
+    public function editModule(User $user, TrainingBatch $batch, TrainingModule $module): bool
+    {
+        return (int) $module->training_batch_id === (int) $batch->id
+            && $this->submitMaterials($user, $batch)
+            && $this->ownsContent($user, $batch, $module->authored_by_id);
+    }
+
+    public function createQuestion(User $user, TrainingBatch $batch, ?TrainingModule $module): bool
+    {
+        return $module === null
+            ? ! $batch->post_test_by_module && $this->submitMaterials($user, $batch)
+            : $batch->post_test_by_module && $this->editModule($user, $batch, $module);
+    }
+
+    public function editQuestion(User $user, TrainingBatch $batch, TrainingQuestion $question): bool
+    {
+        return (int) $question->training_batch_id === (int) $batch->id
+            && $this->ownsContent($user, $batch, $question->authored_by_id)
+            && $this->createQuestion($user, $batch, $question->trainingModule);
+    }
+
+    private function ownsContent(User $user, TrainingBatch $batch, ?int $authorId): bool
+    {
+        return (int) $authorId === (int) $user->id
+            || ($authorId === null && ! $batch->assignments()->where('sme_id', '!=', $user->id)->exists());
     }
 
     private function isAssignedSme(User $user, TrainingBatch $batch): bool

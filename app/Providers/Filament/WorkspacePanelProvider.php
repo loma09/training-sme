@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\PhaseStatus;
 use App\Filament\Resources\DepartmentResource;
+use App\Filament\Resources\PositionResource;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TrainingAuditEntryResource;
 use App\Filament\Resources\TrainingBatchResource;
@@ -34,6 +35,7 @@ class WorkspacePanelProvider extends TrainingPanelProvider
                 TrainingBatchResource::class,
                 UserResource::class,
                 DepartmentResource::class,
+                PositionResource::class,
                 TeamResource::class,
                 TrainingCategoryResource::class,
                 TrainingAuditEntryResource::class,

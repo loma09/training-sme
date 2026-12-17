@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\TrainingRole;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Department;
+use App\Models\Position;
 use App\Models\Team;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -17,6 +18,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Arr;
@@ -52,11 +54,14 @@ class UserResource extends Resource
                     ->options(fn (?User $record): array => self::roleOptions($record))
                     ->disabled(fn (?User $record): bool => $record?->getKey() === auth()->id())
                     ->rule(fn (?User $record) => Rule::in(array_keys(self::roleOptions($record)))),
+                TextInput::make('whatsapp_number')->label('Nomor WhatsApp')->tel()->trim()
+                    ->maxLength(17)->rule('regex:/^\+?[0-9]{8,16}$/D')
+                    ->helperText('Gunakan angka, dengan awalan + jika memakai kode negara.'),
                 TextInput::make('password')
                     ->label('Kata sandi')->password()->revealable()->minLength(12)->maxLength(72)
                     ->required(fn (?User $record): bool => $record === null)
                     ->dehydrated(fn (?string $state): bool => filled($state))
-                    ->helperText('Minimal 12 karakter. Member, HR, dan SME wajib mengganti kata sandi awal saat masuk. Biarkan kosong saat edit jika kata sandi tidak berubah.')
+                    ->helperText('Minimal 12 karakter. Member, HR, SME, dan Atasan wajib mengganti kata sandi awal saat masuk. Biarkan kosong saat edit jika kata sandi tidak berubah.')
                     ->columnSpanFull(),
             ]),
             Section::make('Organisasi')->columns(2)->columnSpanFull()->schema([
@@ -64,7 +69,16 @@ class UserResource extends Resource
                     ->label('Departemen')->searchable()
                     ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->exists('departments', 'id')->live()
-                    ->afterStateUpdated(fn (Set $set) => $set('team_id', null)),
+                    ->afterStateUpdated(function (Set $set): void {
+                        $set('team_id', null);
+                        $set('position_id', null);
+                    }),
+                Select::make('position_id')
+                    ->label('Jabatan')->searchable()
+                    ->disabled(fn (Get $get): bool => blank($get('department_id')))
+                    ->dehydrated()
+                    ->options(fn (Get $get): array => Position::query()->where('department_id', $get('department_id'))->orderBy('name')->pluck('name', 'id')->all())
+                    ->rule(fn (Get $get) => Rule::exists('positions', 'id')->where('department_id', $get('department_id'))),
                 Select::make('team_id')
                     ->label('Tim')->searchable()
                     ->disabled(fn (Get $get): bool => blank($get('department_id')))
@@ -108,11 +122,30 @@ class UserResource extends Resource
                 TextColumn::make('employee_number')->label('NIK')->searchable()->placeholder('—'),
                 TextColumn::make('role')->label('Peran')->badge()->formatStateUsing(fn (TrainingRole $state): string => $state->label()),
                 TextColumn::make('department.name')->label('Departemen')->placeholder('—'),
+                TextColumn::make('position.name')->label('Jabatan')->placeholder('Belum diisi'),
                 TextColumn::make('team.name')->label('Tim')->placeholder('—'),
                 TextColumn::make('manager.name')->label('Atasan')->placeholder('—'),
+                TextColumn::make('whatsapp_number')->label('WhatsApp')->placeholder('—')->toggleable(),
                 TextColumn::make('deactivated_at')->label('Dinonaktifkan')->dateTime('d M Y')->timezone('Asia/Jakarta')->placeholder('Aktif'),
             ])
-            ->filters([SelectFilter::make('department')->label('Departemen')->relationship('department', 'name')])
+            ->searchPlaceholder('Cari nama, NIK, atau email')
+            ->filters([
+                SelectFilter::make('department')->label('Departemen')->relationship('department', 'name'),
+                SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif'])
+                    ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
+                        '1' => $query->whereNull('deactivated_at'),
+                        '0' => $query->whereNotNull('deactivated_at'),
+                        default => $query,
+                    }),
+                SelectFilter::make('directoryStatus')->label('Kelengkapan data')
+                    ->options(['manager' => 'Tanpa atasan', 'position' => 'Tanpa jabatan', 'whatsapp' => 'Tanpa WhatsApp'])
+                    ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
+                        'manager' => $query->whereNull('manager_id'),
+                        'position' => $query->whereNull('position_id'),
+                        'whatsapp' => $query->whereNull('whatsapp_number'),
+                        default => $query,
+                    }),
+            ], layout: FiltersLayout::AboveContent)->filtersFormColumns(3)
             ->recordActions([
                 Action::make('toggleActive')
                     ->label(fn (User $record): string => $record->deactivated_at === null ? 'Nonaktifkan' : 'Aktifkan kembali')
@@ -180,6 +213,15 @@ class UserResource extends Resource
                 }
             } else {
                 $data['team_id'] = null;
+            }
+
+            if (filled($data['position_id'] ?? null)) {
+                $position = Position::query()->lockForUpdate()->find($data['position_id']);
+                if ($position === null || (int) $position->department_id !== (int) ($data['department_id'] ?? 0)) {
+                    self::invalid($action, 'position_id', 'Jabatan harus berasal dari departemen yang dipilih.');
+                }
+            } else {
+                $data['position_id'] = null;
             }
 
             $employee->fill(Arr::except($data, ['role', 'manager_id', 'password']));

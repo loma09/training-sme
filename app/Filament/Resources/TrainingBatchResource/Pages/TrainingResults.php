@@ -4,7 +4,6 @@ namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingAssignment;
-use App\Models\TrainingAttempt;
 use App\Models\TrainingBatch;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -49,7 +48,8 @@ class TrainingResults extends ManageRelatedRecords
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['member', 'sme', 'latestAttempt'])->withCount('attempts'))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->with(['member', 'sme', 'latestAttempt', 'moduleAttempts'])->withCount('attempts'))
             ->defaultSort('member_id')
             ->emptyStateHeading('Belum ada peserta')
             ->columns([
@@ -70,9 +70,19 @@ class TrainingResults extends ManageRelatedRecords
                     ->label('Tenggat post-test')
                     ->state(fn (TrainingAssignment $record): ?string => $record->postTestDueOn($this->getRecord())?->locale('id')->translatedFormat('j M Y'))
                     ->placeholder('Tidak ada tenggat'),
-                TextColumn::make('latestAttempt.score')->label('Nilai terakhir')->placeholder('—'),
+                TextColumn::make('latestAttempt.score')->label('Nilai terakhir')->placeholder('—')
+                    ->visible(fn (): bool => ! $this->getRecord()->post_test_by_module),
+                TextColumn::make('module_results')->label('Hasil per modul')
+                    ->visible(fn (): bool => $this->getRecord()->post_test_by_module)
+                    ->state(fn (TrainingAssignment $record): array => $record->moduleResults($this->getRecord())
+                        ->map(fn (array $module): string => $module['name'].': '.($module['score'] === null
+                            ? 'Belum tes' : $module['score'].'/100'))->values()->all())
+                    ->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('Belum ada modul'),
                 TextColumn::make('attempts_count')->label('Percobaan')->sortable(),
-                TextColumn::make('latestAttempt.created_at')->label('Tes terakhir')->dateTime('d M Y, H:i')->timezone('Asia/Jakarta')->placeholder('—'),
+                TextColumn::make('last_test_at')->label('Tes terakhir')
+                    ->state(fn (TrainingAssignment $record) => $this->getRecord()->post_test_by_module
+                        ? $record->moduleAttempts->first()?->created_at : $record->latestAttempt?->created_at)
+                    ->dateTime('d M Y, H:i')->timezone('Asia/Jakarta')->placeholder('—'),
             ])
             ->recordActions([$this->extendDeadlineAction()])
             ->filters([
@@ -88,9 +98,7 @@ class TrainingResults extends ManageRelatedRecords
         return Action::make('extendDeadline')
             ->label('Perpanjang tenggat')
             ->authorize(fn (): bool => Gate::allows('update', $this->getRecord()))
-            ->visible(fn (TrainingAssignment $record): bool => $this->getRecord()->post_test_due_on !== null
-                && ($record->latestAttempt?->score ?? 0) < TrainingAttempt::PASS_SCORE
-                && $record->attempts_count < TrainingAttempt::ATTEMPT_LIMIT)
+            ->visible(fn (TrainingAssignment $record): bool => $record->canExtendPostTest($this->getRecord()))
             ->schema([
                 DatePicker::make('post_test_extended_until')
                     ->label('Tenggat baru')
@@ -109,10 +117,7 @@ class TrainingResults extends ManageRelatedRecords
                     $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($this->getRecord()->id);
                     $assignment = $batch->assignments()->lockForUpdate()->findOrFail($record->id);
                     $currentDate = $assignment->postTestDueOn($batch);
-                    $latest = $assignment->latestAttempt()->first();
-
-                    if ($currentDate === null || ($latest && ($latest->score >= TrainingAttempt::PASS_SCORE
-                        || $latest->number >= TrainingAttempt::ATTEMPT_LIMIT))) {
+                    if (! $assignment->canExtendPostTest($batch)) {
                         throw ValidationException::withMessages([
                             'post_test_extended_until' => 'Tenggat untuk peserta ini tidak dapat diperpanjang.',
                         ]);

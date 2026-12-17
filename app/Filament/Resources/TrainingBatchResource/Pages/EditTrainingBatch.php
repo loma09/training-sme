@@ -20,6 +20,8 @@ class EditTrainingBatch extends EditRecord
             Action::make('materials')
                 ->label('Materi')
                 ->url(fn (): string => TrainingBatchResource::getUrl('materials', ['record' => $this->getRecord()])),
+            Action::make('questions')->label('Soal post-test')
+                ->url(fn (): string => TrainingBatchResource::getUrl('questions', ['record' => $this->getRecord()])),
         ];
     }
 

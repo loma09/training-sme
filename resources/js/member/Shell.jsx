@@ -9,9 +9,9 @@ export function Brand() {
     );
 }
 
-export default function Shell({ title, children, className = '' }) {
+export default function Shell({ title, children, className = '', home = '/member', homeLabel = 'Training Saya' }) {
     const { url, props: { trainingWorkspace } } = usePage();
-    const isLibrary = url === '/member' || url.startsWith('/member?');
+    const isHome = url === home || url.startsWith(home + '?');
 
     return (
         <>
@@ -21,12 +21,12 @@ export default function Shell({ title, children, className = '' }) {
                 <div className={trainingWorkspace ? "portal-bar has-workspace" : "portal-bar"}>
                     <Brand />
                     <nav aria-label="Navigasi utama">
-                        <Link href="/member" className={'nav-pill' + (isLibrary ? ' is-active' : '')}>
+                        <Link href={home} className={'nav-pill' + (isHome ? ' is-active' : '')}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                 <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
                                 <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
                             </svg>
-                            Training Saya
+                            {homeLabel}
                         </Link>
                         {trainingWorkspace && <a href={trainingWorkspace} className="nav-pill workspace-link">Kelola Training</a>}
                         <Link href="/member/logout" method="post" as="button" className="logout-btn" aria-label="Keluar">

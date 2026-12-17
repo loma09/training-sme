@@ -13,14 +13,16 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
-#[Fillable(['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location'])]
+#[Fillable(['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location', 'post_test_by_module'])]
 class TrainingBatch extends Model
 {
     public const POST_TEST_TIMEZONE = 'Asia/Jakarta';
 
+    protected $attributes = ['post_test_by_module' => false];
+
     protected function casts(): array
     {
-        return ['scheduled_on' => 'date', 'post_test_due_on' => 'immutable_date'];
+        return ['scheduled_on' => 'date', 'post_test_due_on' => 'immutable_date', 'post_test_by_module' => 'boolean'];
     }
 
     public function trainingCategory(): BelongsTo

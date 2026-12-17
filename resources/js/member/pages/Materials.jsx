@@ -4,7 +4,7 @@ import Shell, { CourseTabs } from '../Shell';
 
 const PdfReader = lazy(() => import('../PdfReader'));
 
-export default function Materials({ batch, modules, selectedId, hasTest, latestAttempt, postTestDue }) {
+export default function Materials({ batch, modules, selectedId, hasTest, latestAttempt, postTestDue, moduleProgress }) {
     const activeModule = modules.find((module) => module.materials.some((item) => item.id === selectedId));
     const selected = activeModule?.materials.find((item) => item.id === selectedId);
 
@@ -20,6 +20,13 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
                 <h1>{batch.title}</h1>
             </header>
             <CourseTabs batch={batch} active="materials" hasTest={hasTest} />
+
+            {moduleProgress?.total > 0 && (
+                <p className="module-progress">
+                    <strong>{moduleProgress.passed} dari {moduleProgress.total} modul lulus</strong>
+                    {postTestDue && <span>Tenggat tes {postTestDue} WIB</span>}
+                </p>
+            )}
 
             {selected ? (
                 <div className="learning-layout">
@@ -74,6 +81,15 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
                                         </li>
                                     ))}
                                 </ul>
+                                {module.testHref && (
+                                    <div className="outline-test-wrap">
+                                        <Link href={module.testHref} className="outline-test">
+                                            {module.result?.status === 'passed' ? 'Lulus · Lihat hasil' :
+                                                module.result?.attempts ? 'Lihat hasil post-test modul' : 'Mulai post-test modul'}
+                                        </Link>
+                                    </div>
+                                )}
+                                {module.result && !module.testHref && <p className="outline-deadline">Post-test modul belum tersedia</p>}
                             </section>
                         ))}
                         {hasTest && (

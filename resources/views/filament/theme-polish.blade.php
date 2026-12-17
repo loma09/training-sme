@@ -166,4 +166,8 @@
     .dark .fi-simple-main {
         border-color: rgba(51, 65, 85, 0.7) !important;
     }
+    .org-tree { margin: 0; padding: 0; list-style: none; }
+    .org-tree .org-tree { margin-inline-start: 0.6rem; padding-inline-start: 1rem; border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+    .org-tree-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.8rem; padding-block: 0.38rem; font-size: 0.875rem; }
+    .org-tree-row span, .org-empty { font-size: 0.82rem; opacity: 0.75; }
 </style>

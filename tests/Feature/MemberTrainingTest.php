@@ -147,6 +147,65 @@ class MemberTrainingTest extends TestCase
         $this->get("$url/tes", $headers)->assertOk()->assertJsonPath('props.passScore', 70);
     }
 
+    public function test_modules_keep_separate_attempts_and_only_all_passes_complete_the_batch(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        [$batch, $assignment] = $this->training('Batch dengan tes per modul', $member);
+        $batch->update(['post_test_by_module' => true]);
+        $first = $batch->modules()->create(['title' => 'Orientasi', 'position' => 1]);
+        $second = $batch->modules()->create(['title' => 'Prosedur', 'position' => 2]);
+        [$otherBatch] = $this->training('Batch lain', $member);
+        $unrelated = $otherBatch->modules()->create(['title' => 'Di luar batch', 'position' => 1]);
+
+        $questions = [];
+        foreach ([$first, $second] as $module) {
+            $questions[$module->id] = $batch->questions()->create([
+                'training_module_id' => $module->id, 'prompt' => 'Pertanyaan '.$module->title,
+                'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => $module->position,
+            ]);
+        }
+        $batch->materials()->create([
+            'training_module_id' => $first->id, 'title' => 'Materi orientasi',
+            'pdf_path' => 'training/intro.pdf', 'position' => 1,
+        ]);
+
+        $url = "/member/training/{$batch->id}";
+        $firstUrl = "$url/modul/{$first->id}/tes";
+        $secondUrl = "$url/modul/{$second->id}/tes";
+        $headers = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) app(MemberInertia::class)->version(request()),
+        ];
+        $this->actingAs($member);
+        $this->get("$url/tes")->assertNotFound();
+        $this->get("$url/modul/{$unrelated->id}/tes")->assertNotFound();
+        $this->get($firstUrl, $headers)->assertJsonCount(1, 'props.questions')
+            ->assertJsonPath('props.moduleTitle', 'Orientasi');
+        $this->get($secondUrl, $headers)->assertJsonCount(0, 'props.questions');
+        $this->post($secondUrl, ['answers' => [$questions[$second->id]->id => 0]])->assertSessionHasErrors('answers');
+
+        $this->post($firstUrl, ['answers' => [$questions[$second->id]->id => 0]])->assertSessionHasErrors('answers');
+        $this->post($firstUrl, ['answers' => [$questions[$first->id]->id => 1]])->assertRedirect($firstUrl);
+        $this->post($firstUrl, ['answers' => [$questions[$first->id]->id => 0]])->assertRedirect($firstUrl);
+        $this->post($firstUrl, ['answers' => [$questions[$first->id]->id => 0]])->assertConflict();
+        $this->get($url, $headers)->assertJsonPath('props.moduleProgress.passed', 1)
+            ->assertJsonPath('props.moduleProgress.total', 2)
+            ->assertJsonPath('props.modules.0.testHref', route('member.module.test', [$batch, $first]));
+        $this->get('/member?status=failed', $headers)->assertJsonPath('props.trainings.0.id', $batch->id);
+        $this->get('/member?status=passed', $headers)->assertJsonCount(0, 'props.trainings');
+
+        $batch->materials()->create([
+            'training_module_id' => $second->id, 'title' => 'Materi prosedur',
+            'pdf_path' => 'training/procedure.pdf', 'position' => 2,
+        ]);
+        $this->get($secondUrl, $headers)->assertJsonPath('props.remaining', 3);
+        $this->post($secondUrl, ['answers' => [$questions[$second->id]->id => 0]])->assertRedirect($secondUrl);
+        $this->get($secondUrl, $headers)->assertJsonPath('props.latest.number', 1)
+            ->assertJsonPath('props.latest.score', 100);
+        $this->assertSame('passed', $assignment->fresh()->postTestStatus($batch->fresh()));
+        $this->get('/member?status=passed', $headers)->assertJsonPath('props.trainings.0.id', $batch->id);
+    }
+
     public function test_post_test_closes_at_midnight_wib_but_the_material_stays_accessible(): void
     {
         $member = $this->user(TrainingRole::Member);

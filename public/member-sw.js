@@ -1,0 +1,27 @@
+self.addEventListener('install', (event) => {
+    event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', (event) => {
+    event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', (event) => {
+    const { request } = event;
+    if (request.method !== 'GET' || request.mode !== 'navigate') return;
+
+    const { origin, pathname } = new URL(request.url);
+    const isPortal = pathname === '/member' || pathname.startsWith('/member/');
+    const isWorkspace = pathname === '/member/kelola' || pathname.startsWith('/member/kelola/');
+    if (origin !== self.location.origin || !isPortal || isWorkspace) return;
+
+    event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(
+        '<!doctype html><html lang="id"><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>Koneksi terputus | Training SME</title>' +
+        '<style>body{max-width:32rem;margin:4rem auto;padding:0 1.5rem;font:1rem/1.6 system-ui;color:#10263e;background:#f3f6fb}h1{font-size:1.6rem;line-height:1.2}a{color:#00579b}</style>' +
+        '<main><h1>Portal belum bisa dihubungi</h1><p>Periksa koneksi, lalu buka kembali Training SME.</p>' +
+        '<p><a href="/member">Kembali ke Training SME</a></p></main></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+    )));
+});
