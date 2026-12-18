@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     ports:
       - "${DOCKER_APP_BIND:-127.0.0.1}:${DOCKER_APP_PORT:-8018}:80"
-    environment:
+    environment: &training_environment
       APP_NAME: "Training SME"
       APP_ENV: ${DOCKER_APP_ENV:-production}
       APP_DEBUG: "false"
@@ -32,9 +32,21 @@ services:
       MAIL_PASSWORD: "${DOCKER_MAIL_PASSWORD:-}"
       MAIL_FROM_ADDRESS: "${DOCKER_MAIL_FROM:-training@example.com}"
       TRAINING_DEMO_PASSWORD: "${DOCKER_DEMO_PASSWORD:-}"
-    volumes:
+    volumes: &training_storage
       - materials:/var/www/html/storage/app/private
       - backups:/var/www/html/storage/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  scheduler:
+    image: "${COMPOSE_PROJECT_NAME:-training-sme}-app"
+    profiles: ["scheduler"]
+    restart: unless-stopped
+    user: www-data
+    command: ["php", "artisan", "schedule:work"]
+    environment: *training_environment
+    volumes: *training_storage
     depends_on:
       db:
         condition: service_healthy

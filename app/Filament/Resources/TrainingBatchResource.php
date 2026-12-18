@@ -55,7 +55,7 @@ class TrainingBatchResource extends Resource
                     DatePicker::make('scheduled_on')
                         ->label('Tanggal training')
                         ->required()
-                        ->minDate(fn (string $operation) => $operation === 'create' ? today() : null),
+                        ->minDate(fn (string $operation) => $operation === 'create' ? today(TrainingBatch::POST_TEST_TIMEZONE) : null),
                     DatePicker::make('post_test_due_on')
                         ->label('Tenggat post-test Member')
                         ->afterOrEqual('scheduled_on')
@@ -80,6 +80,7 @@ class TrainingBatchResource extends Resource
                         ->minItems(1)
                         ->reorderable(false)
                         ->columns(2)
+                        ->helperText('Jika penugasan SME lama dialihkan seluruhnya ke satu penerus, akses pengelolaan kontennya ikut dialihkan.')
                         ->schema([
                             self::assignee('member_id', 'Peserta', TrainingRole::learnerRoles())
                                 ->distinct()
@@ -96,12 +97,14 @@ class TrainingBatchResource extends Resource
             ->label($label)
             ->searchable()
             ->required()
-            ->options(fn () => User::query()
+            ->options(fn (?TrainingBatch $record) => User::query()
+                ->where(fn (Builder $query) => $query->whereNull('deactivated_at')
+                    ->when($record, fn (Builder $query) => $query->orWhereIn('id', $record->assignments()->select($name))))
                 ->whereIn('role', array_column($roles, 'value'))
                 ->whereNotNull('email')->whereNotNull('password')
                 ->orderBy('name')
-                ->get(['id', 'name', 'email'])
-                ->mapWithKeys(fn (User $user) => [$user->id => "$user->name ($user->email)"])
+                ->get(['id', 'name', 'email', 'deactivated_at'])
+                ->mapWithKeys(fn (User $user) => [$user->id => "$user->name ($user->email)".($user->deactivated_at ? ' · Nonaktif' : '')])
                 ->all())
             ->rules([Rule::exists('users', 'id')->whereIn('role', array_column($roles, 'value'))->whereNotNull('email')->whereNotNull('password')])
             ->validationMessages([

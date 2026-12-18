@@ -24,6 +24,7 @@ export default function PasswordRecovery({ mode, email = '', token = '' }) {
                             ? 'Jika email terdaftar dan akunnya mendukung reset mandiri, tautan reset akan dikirim. Hubungi pengelola akun jika email tidak sampai.'
                             : 'Masukkan alamat email yang kamu pakai untuk masuk.'}</p>}
                     </div>
+                    {mode === 'request' && <p>Atasan dan Super Admin dapat menghubungi IT untuk pemulihan akun.</p>}
                     {mode !== 'sent' && (
                         <form className={resetting ? "password-form" : undefined} onSubmit={submit}>
                             <div className="password-field">

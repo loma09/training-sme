@@ -277,6 +277,27 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
 .stat-chip.is-passed strong { color: var(--success-ink); }
 
 /* Featured Hero Card */
+.feature-track {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 100%;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    border-radius: var(--radius-lg);
+}
+.feature-track > .feature { scroll-snap-align: start; }
+.feature-controls {
+    margin-top: 0.75rem;
+    color: var(--sub);
+    font-size: 0.85rem;
+    text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+    .feature-track { scroll-behavior: auto; }
+}
 .feature {
     position: relative;
     display: grid;
@@ -337,6 +358,40 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
 }
 .course-cover canvas { width: 100%; height: 100%; object-fit: contain; }
 .course-cover p, .preview-loading { padding: 1rem; text-align: center; font-size: 0.88rem; }
+
+.preview-indicator-sheet {
+    position: relative;
+    display: grid;
+    align-content: center;
+    gap: 0.4rem;
+    inline-size: clamp(2.75rem, 8vw, 4.25rem);
+    aspect-ratio: 4 / 5;
+    padding: 0.65rem;
+    overflow: hidden;
+    border: 1px solid #c1d4e8;
+    border-radius: 0.45rem;
+    background: #f8fbff;
+}
+.preview-indicator-sheet span {
+    block-size: 0.25rem;
+    border-radius: 0.25rem;
+    background: #b2c8df;
+}
+.preview-indicator-sheet span:last-child { inline-size: 62%; }
+.preview-indicator-sheet::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 75%) 53%, transparent 75%);
+    transform: translateX(-100%);
+    animation: preview-sweep 1.5s ease-in-out infinite;
+}
+@keyframes preview-sweep {
+    to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .preview-indicator-sheet::after { animation: none; }
+}
 
 /* Filter Bar & Training Card Grid */
 .module-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.7rem 0; color: var(--sub); }
@@ -581,6 +636,10 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
     color: var(--sub);
     border: 1px solid var(--line);
 }
+.training-status.scheduled {
+    background: #e9f1fd;
+    color: #174e82;
+}
 .training-status.passed {
     background: var(--success-bg);
     color: var(--success-ink);
@@ -798,6 +857,20 @@ body.reader-open { overflow: hidden; }
     display: grid; grid-template-rows: minmax(0, 1fr) auto; border-radius: 0;
 }
 .pdf-reader.expanded .pdf-stage { min-height: 0; max-height: none; }
+.pdf-reader.expanded .reader-completion { display: none; }
+
+.reader-completion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.75rem 1rem;
+    background: white;
+    color: var(--ink);
+    font-size: 0.875rem;
+}
+.reader-completion button:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .file-links {
     display: flex;
@@ -912,6 +985,14 @@ body.reader-open { overflow: hidden; }
 }
 
 /* Post-test Studio */
+.schedule-notice {
+    padding: 1.2rem 1.35rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--white);
+    color: var(--ink);
+}
+.schedule-notice p { margin-top: 0.35rem; color: var(--sub); }
 .test-deadline-notice {
     background: var(--warn-bg);
     border: 1px solid #f4cfa0;
@@ -1239,6 +1320,23 @@ body.reader-open { overflow: hidden; }
     }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 420px) {
     .portal-bar.has-workspace .brand span { display: none; }
+}
+
+.search-wrap:has(.search-submit) {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.search-wrap .search-input { min-width: 0; }
+.pdf-stage canvas:not([hidden]) { max-width: none; }
+.pdf-stage canvas[hidden] { display: none; }
+.search-submit {
+    border: 1px solid currentColor;
+    border-radius: .5rem;
+    color: var(--navy);
+    padding: .45rem .7rem;
+    background: white;
 }

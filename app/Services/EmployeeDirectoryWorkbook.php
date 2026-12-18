@@ -72,8 +72,18 @@ class EmployeeDirectoryWorkbook
         foreach ($rows as $email => $row) {
             $line = $row['line'];
             $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
+            if ($user === null && $row['nik'] !== null) {
+                $profile = User::query()->where('employee_number', $row['nik'])->whereNull('email')
+                    ->whereNull('password')->lockForUpdate()->first();
+                if ($profile !== null && ($row['name'] === null || strcasecmp($profile->name, $row['name']) !== 0)) {
+                    throw new InvalidArgumentException("Baris $line: nama harus sama dengan profil tanpa akun untuk NIK {$row['nik']}.");
+                }
+                $user = $profile;
+            }
+
             $isNew = $user === null;
-            if ($isNew && ($row['name'] === null || $row['role'] === null || $row['password'] === null)) {
+            $activatingProfile = $user !== null && ! $user->hasLoginAccount();
+            if (($isNew || $activatingProfile) && ($row['name'] === null || $row['role'] === null || $row['password'] === null)) {
                 throw new InvalidArgumentException("Baris $line: nama, peran, dan kata_sandi_awal (minimal 12 karakter) wajib diisi untuk karyawan baru.");
             }
 
@@ -132,9 +142,13 @@ class EmployeeDirectoryWorkbook
                 $fields[] = self::FIELD_LABELS['password'];
                 if (! $preview) {
                     $user->setEmployeePassword($row['password']);
-                } elseif ($isNew) {
+                } elseif ($isNew || $activatingProfile) {
                     $user->password = once(fn (): string => Hash::make(Str::random(40)));
                 }
+            }
+
+            if ($activatingProfile) {
+                $fields[] = "Aktifkan akun untuk NIK {$user->employee_number}";
             }
 
             $details[$email] = ['name' => $user->name, 'email' => $email, 'new' => $isNew, 'fields' => $fields];

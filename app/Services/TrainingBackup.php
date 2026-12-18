@@ -28,9 +28,17 @@ class TrainingBackup
                 $this->dumpDatabase($directory.'/database.sql');
                 $this->archive($directory);
 
-                if (! chmod($directory.'/backup.zip', 0600) || ! rename($directory.'/backup.zip', $this->path())) {
+                if (! chmod($directory.'/backup.zip', 0600)) {
+                    throw new RuntimeException('Izin akses backup tidak dapat diatur.');
+                }
+
+                $this->archivePreviousBackup();
+
+                if (! rename($directory.'/backup.zip', $this->path())) {
                     throw new RuntimeException('Cadangan tidak dapat disimpan.');
                 }
+
+                $this->pruneHistory();
 
                 return true;
             } finally {
@@ -40,6 +48,31 @@ class TrainingBackup
 
         if ($result !== true) {
             throw new RuntimeException('Pencadangan lain sedang berlangsung.');
+        }
+    }
+
+    private function archivePreviousBackup(): void
+    {
+        if (! is_file($this->path())) {
+            return;
+        }
+
+        $history = dirname($this->path()).'/history';
+        File::ensureDirectoryExists($history, 0700);
+        $file = $history.'/training-sme-'.now('Asia/Jakarta')->format('Ymd-His-u').'.zip';
+        if (! copy($this->path(), $file) || ! chmod($file, 0600)) {
+            File::delete($file);
+
+            throw new RuntimeException('Backup sebelumnya tidak dapat diarsipkan.');
+        }
+    }
+
+    private function pruneHistory(): void
+    {
+        $archives = glob(dirname($this->path()).'/history/training-sme-*.zip') ?: [];
+        rsort($archives, SORT_STRING);
+        foreach (array_slice($archives, 6) as $archive) {
+            File::delete($archive);
         }
     }
 

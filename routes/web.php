@@ -75,6 +75,7 @@ Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'aut
 Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureMember::class, EnsureActiveTrainingAccount::class])->group(function (): void {
     Route::get('/', [MemberTrainingController::class, 'index'])->name('index');
     Route::get('/training/{batch}', [MemberTrainingController::class, 'materials'])->name('materials');
+    Route::post('/training/{batch}/materi/{material}/selesai', [MemberTrainingController::class, 'completeMaterial'])->whereNumber('material')->name('material.complete');
     Route::get('/training/{batch}/materi/{material}/pdf', [MemberTrainingController::class, 'pdf'])->whereNumber('material')->name('pdf');
     Route::get('/training/{batch}/materi/{material}/powerpoint', [MemberTrainingController::class, 'original'])->whereNumber('material')->name('original');
     Route::get('/training/{batch}/modul/{module}/tes', [MemberTrainingController::class, 'test'])->name('module.test');

@@ -5,9 +5,11 @@ namespace App\Models;
 use App\Enums\TrainingRole;
 use App\Notifications\TrainingAssignedNotification;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +25,11 @@ class TrainingBatch extends Model
     protected function casts(): array
     {
         return ['scheduled_on' => 'date', 'post_test_due_on' => 'immutable_date', 'post_test_by_module' => 'boolean'];
+    }
+
+    public function isUpcoming(): bool
+    {
+        return $this->scheduled_on->toDateString() > today(self::POST_TEST_TIMEZONE)->toDateString();
     }
 
     public function trainingCategory(): BelongsTo
@@ -52,7 +59,7 @@ class TrainingBatch extends Model
 
     public function approvedMaterials(): HasMany
     {
-        return $this->materials()->where('status', TrainingMaterial::APPROVED);
+        return $this->materials()->published();
     }
 
     public function questions(): HasMany
@@ -110,7 +117,36 @@ class TrainingBatch extends Model
             ]);
         }
 
-        $existingSmeIds = $this->assignments()->pluck('sme_id')->unique()->all();
+        $currentAssignments = $this->assignments()->pluck('sme_id', 'member_id');
+        $existingSmeIds = $currentAssignments->unique()->values()->all();
+        $inactive = User::query()->whereIn('id', $employeeIds)->whereNotNull('deactivated_at')->pluck('id')->flip();
+        $replacements = collect($assignments)->keyBy('member_id');
+        foreach ($assignments as $assignment) {
+            $memberId = (int) $assignment['member_id'];
+            $smeId = (int) $assignment['sme_id'];
+            if ((int) $currentAssignments->get($memberId) !== $smeId && ($inactive->has($memberId) || $inactive->has($smeId))) {
+                throw ValidationException::withMessages(['data.assignments' => 'Pilih peserta dan SME yang aktif untuk penugasan baru atau perubahan pendamping.']);
+            }
+        }
+
+        $nextSmeIds = $replacements->pluck('sme_id')->map(fn ($id): int => (int) $id)->unique();
+        foreach ($existingSmeIds as $oldSmeId) {
+            if ($nextSmeIds->contains((int) $oldSmeId)) {
+                continue;
+            }
+
+            $successors = $currentAssignments->filter(fn ($smeId): bool => (int) $smeId === (int) $oldSmeId)
+                ->keys()->map(fn ($id) => $replacements->get($id)['sme_id'] ?? null)->filter()
+                ->map(fn ($id): int => (int) $id)->unique();
+
+            if ($successors->count() === 1) {
+                $this->transferContent((int) $oldSmeId, $successors->first());
+            } elseif ($this->modules()->where('authored_by_id', $oldSmeId)->exists()
+                || $this->questions()->where('authored_by_id', $oldSmeId)->exists()
+                || $this->materials()->where('submitted_by_id', $oldSmeId)->exists()) {
+                throw ValidationException::withMessages(['data.assignments' => 'Pilih satu SME penerus untuk konten pendamping lama sebelum melepas semua penugasannya.']);
+            }
+        }
         $newMemberIds = [];
         $newSmeIds = [];
 
@@ -146,23 +182,48 @@ class TrainingBatch extends Model
         $newSmeIds = array_values(array_unique($newSmeIds));
 
         DB::afterCommit(function () use ($newMemberIds, $newSmeIds): void {
-            try {
-                if ($newSmeIds !== []) {
-                    Notification::send(
-                        User::query()->whereIn('id', $newSmeIds)->get(),
-                        new TrainingAssignedNotification($this, TrainingRole::Sme),
-                    );
-                }
-
-                if ($newMemberIds !== []) {
-                    Notification::send(
-                        User::query()->whereIn('id', $newMemberIds)->get(),
-                        new TrainingAssignedNotification($this, TrainingRole::Member),
-                    );
-                }
-            } catch (Throwable $exception) {
-                report($exception);
+            foreach ([TrainingRole::Sme->value => $newSmeIds, TrainingRole::Member->value => $newMemberIds] as $role => $ids) {
+                User::query()->whereIn('id', $ids)->whereNull('deactivated_at')->each(function (User $user) use ($role): void {
+                    try {
+                        Notification::send($user, new TrainingAssignedNotification($this, TrainingRole::from($role)));
+                    } catch (Throwable $exception) {
+                        report($exception);
+                    }
+                });
             }
         });
+    }
+
+    public function activeContentManagers(): Builder
+    {
+        return User::query()->where('role', TrainingRole::Sme)->whereNull('deactivated_at')
+            ->whereNotNull('email')->whereNotNull('password')
+            ->whereIn('id', $this->assignments()->select('sme_id'));
+    }
+
+    public function orphanedContentOwners(): Collection
+    {
+        $managers = $this->activeContentManagers()->pluck('id');
+        $multipleSmes = $this->assignments()->distinct()->count('sme_id') > 1;
+
+        return $this->modules()->pluck('authored_by_id')
+            ->concat($this->questions()->pluck('authored_by_id'))
+            ->concat($this->materials()->pluck('submitted_by_id'))
+            ->uniqueStrict()
+            ->filter(fn (?int $id): bool => $id === null ? $multipleSmes : ! $managers->contains($id))
+            ->values();
+    }
+
+    public function transferContent(?int $oldSmeId, int $newSmeId): void
+    {
+        $this->modules()->where('authored_by_id', $oldSmeId)->reorder()->eachById(
+            fn (TrainingModule $module) => $module->update(['authored_by_id' => $newSmeId]),
+        );
+        $this->questions()->where('authored_by_id', $oldSmeId)->reorder()->eachById(
+            fn (TrainingQuestion $question) => $question->update(['authored_by_id' => $newSmeId]),
+        );
+        $this->materials()->where('submitted_by_id', $oldSmeId)->reorder()->eachById(
+            fn (TrainingMaterial $material) => $material->update(['submitted_by_id' => $newSmeId]),
+        );
     }
 }

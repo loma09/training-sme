@@ -94,6 +94,7 @@ class TrainingMaterials extends ManageRelatedRecords
                     ->label('Modul')
                     ->url(fn (): string => TrainingBatchResource::getUrl('modules', ['record' => $this->getRecord()])),
                 Action::make('questions')->label('Soal post-test')
+                    ->authorize(fn (): bool => Gate::allows('viewQuestions', $this->getRecord()))
                     ->url(fn (): string => TrainingBatchResource::getUrl('questions', ['record' => $this->getRecord()])),
                 $this->materialAction('addMaterial', 'Unggah materi', creating: true),
             ])
@@ -126,6 +127,9 @@ class TrainingMaterials extends ManageRelatedRecords
     private function moduleSelect(): Select
     {
         return Select::make('training_module_id')
+            ->disabled(fn (?TrainingMaterial $record): bool => $record !== null
+                && ($record->status === TrainingMaterial::APPROVED || $record->publishedVersion()->exists()))
+            ->helperText('Modul materi yang sudah terbit tetap sama saat materi direvisi.')
             ->label('Modul')
             ->placeholder('Materi umum')
             ->options(fn (): array => $this->getRecord()->modules()->get()

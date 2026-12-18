@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -49,9 +50,15 @@ class UserResource extends Resource
             Section::make('Identitas dan akun')->columns(2)->columnSpanFull()->schema([
                 TextInput::make('name')->label('Nama')->trim()->required()->maxLength(150),
                 TextInput::make('employee_number')->label('NIK')->trim()->maxLength(50)->unique(ignoreRecord: true),
+                Toggle::make('create_login')->label('Buat akun login')->default(true)->live()
+                    ->visible(fn (?User $record): bool => $record === null)
+                    ->dehydrated(false)
+                    ->helperText('Matikan untuk menyimpan profil karyawan tanpa akses masuk.')
+                    ->columnSpanFull(),
                 TextInput::make('email')->label('Email')->trim()->email()->maxLength(255)->unique(ignoreRecord: true)
                     ->live(onBlur: true)
-                    ->required(fn (?User $record): bool => $record === null || $record->hasLoginAccount())
+                    ->visible(fn (Get $get, ?User $record): bool => $record !== null || $get('create_login'))
+                    ->required(fn (Get $get, ?User $record): bool => $record === null ? (bool) $get('create_login') : $record->hasLoginAccount())
                     ->helperText(fn (?User $record): ?string => $record && ! $record->hasLoginAccount()
                         ? 'Isi email dan kata sandi awal jika profil ini perlu akun login.' : null),
                 Select::make('role')
@@ -64,7 +71,8 @@ class UserResource extends Resource
                     ->helperText('Gunakan angka, dengan awalan + jika memakai kode negara.'),
                 TextInput::make('password')
                     ->label('Kata sandi')->password()->revealable()->minLength(12)->maxLength(72)
-                    ->required(fn (Get $get, ?User $record): bool => $record === null || (! $record->hasLoginAccount() && filled($get('email'))))
+                    ->visible(fn (Get $get, ?User $record): bool => $record !== null || $get('create_login'))
+                    ->required(fn (Get $get, ?User $record): bool => $record === null ? (bool) $get('create_login') : (! $record->hasLoginAccount() && filled($get('email'))))
                     ->dehydrated(fn (?string $state): bool => filled($state))
                     ->helperText('Minimal 12 karakter. Member, HR, SME, dan Atasan wajib mengganti kata sandi awal saat masuk. Biarkan kosong saat edit jika kata sandi tidak berubah.')
                     ->columnSpanFull(),

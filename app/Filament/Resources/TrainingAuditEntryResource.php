@@ -36,6 +36,7 @@ class TrainingAuditEntryResource extends Resource
                 'Auth' => 'Autentikasi',
                 'User' => 'Karyawan',
                 'Department' => 'Departemen',
+                'Position' => 'Jabatan',
                 'Team' => 'Tim',
                 'TrainingCategory' => 'Kategori training',
                 'TrainingBatch' => 'Batch training',

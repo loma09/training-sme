@@ -45,7 +45,7 @@ class TrainingBackups extends Page
                 ->label('Buat backup sekarang')
                 ->authorize(fn (): bool => static::canAccess())
                 ->requiresConfirmation()
-                ->modalDescription('Simpan salinan database dan file materi ke satu arsip ZIP. Arsip terbaru menggantikan arsip sebelumnya.')
+                ->modalDescription('Simpan salinan database dan file materi ke satu arsip ZIP. Enam arsip sebelumnya dapat disimpan bersama backup terbaru.')
                 ->action(function (TrainingBackup $backup): void {
                     abort_unless(static::canAccess(), 403);
 

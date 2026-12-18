@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Models\Department;
+use App\Models\Position;
 use App\Models\SmeTrainingSession;
 use App\Models\Team;
 use App\Models\TrainingAssignment;
@@ -21,11 +22,12 @@ use Illuminate\Support\Arr;
 class TrainingAuditObserver
 {
     public const FIELDS = [
-        User::class => ['name', 'email', 'role', 'employee_number', 'department_id', 'team_id', 'manager_id', 'deactivated_at'],
+        User::class => ['name', 'email', 'role', 'employee_number', 'department_id', 'team_id', 'manager_id', 'position_id', 'deactivated_at'],
         Department::class => ['name'],
+        Position::class => ['name', 'department_id', 'reports_to_id'],
         Team::class => ['name', 'department_id'],
         TrainingCategory::class => ['name'],
-        TrainingBatch::class => ['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location'],
+        TrainingBatch::class => ['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location', 'post_test_by_module'],
         TrainingAssignment::class => ['training_batch_id', 'sme_id', 'member_id', 'deleted_at', 'post_test_extended_until', 'post_test_extension_reason'],
         SmeTrainingSession::class => ['training_batch_id', 'sme_id', 'previous_session_id', 'number', 'scheduled_on', 'status', 'reason', 'recorded_by_id', 'recorded_at'],
         TrainingModule::class => ['training_batch_id', 'title', 'position', 'authored_by_id'],
@@ -47,7 +49,6 @@ class TrainingAuditObserver
         if ($after !== []) {
             $this->record($record, 'updated', Arr::only($record->getRawOriginal(), array_keys($after)), $after);
 
-            return;
         }
 
         if ($record instanceof User && $record->wasChanged('password')) {

@@ -75,6 +75,9 @@ class TrainingMaterialStorage
 
                 $material = $batch->materials()->findOrFail($record->getKey());
                 Gate::authorize('reviseMaterial', [$batch, $material]);
+                if ($material->status === TrainingMaterial::APPROVED || $material->publishedVersion()->exists()) {
+                    $submission['training_module_id'] = $material->training_module_id;
+                }
 
                 $material->versions()->create($material->only([
                     'version', 'title', 'pdf_path', 'source_path', 'status', 'submitted_by_id',
@@ -92,14 +95,14 @@ class TrainingMaterialStorage
             throw $exception;
         }
 
-        try {
-            Notification::send(
-                User::query()->where('role', TrainingRole::HrAdmin->value)->get(),
-                new MaterialSubmittedNotification($batch, $saved, isRevision: $record !== null),
-            );
-        } catch (Throwable $exception) {
-            report($exception);
-        }
+        User::query()->where('role', TrainingRole::HrAdmin->value)->whereNull('deactivated_at')
+            ->whereNotNull('email')->each(function (User $user) use ($batch, $saved, $record): void {
+                try {
+                    Notification::send($user, new MaterialSubmittedNotification($batch, $saved, isRevision: $record !== null));
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            });
     }
 
     private function storeDocument(TemporaryUploadedFile $upload, string $title, string $directory): array

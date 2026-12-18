@@ -414,6 +414,136 @@ class TrainingBatchTest extends TestCase
         $this->assertSame([1, 0], $questions->pluck('correct_index')->all());
     }
 
+    public function test_hr_participation_restricts_access_to_questions_for_that_batch(): void
+    {
+        $hr = $this->user(TrainingRole::HrAdmin);
+        $reviewer = $this->user(TrainingRole::HrAdmin);
+        $sme = $this->user(TrainingRole::Sme);
+        $batch = TrainingBatch::create(['title' => 'Orientasi', 'scheduled_on' => today()]);
+        $batch->assignments()->create(['sme_id' => $sme->id, 'member_id' => $hr->id]);
+
+        $url = "/member/kelola/batch-training/{$batch->id}/soal";
+        $this->actingAs($hr)->get($url)->assertForbidden();
+        $this->actingAs($reviewer)->get($url)->assertOk();
+    }
+
+    public function test_assignment_rejects_an_inactive_participant(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $member = $this->user(TrainingRole::Member);
+        $member->forceFill(['deactivated_at' => now()])->save();
+        $sme = $this->user(TrainingRole::Sme);
+        Repeater::fake();
+
+        Livewire::test(CreateTrainingBatch::class)
+            ->fillForm([
+                'title' => 'QA',
+                'scheduled_on' => today(TrainingBatch::POST_TEST_TIMEZONE)->addDay()->toDateString(),
+                'assignments' => [['member_id' => $member->id, 'sme_id' => $sme->id]],
+            ])->call('create')->assertHasErrors();
+
+        $this->assertDatabaseCount('training_assignments', 0);
+    }
+
+    public function test_reassigning_all_members_to_one_sme_transfers_content(): void
+    {
+        $sme = $this->user(TrainingRole::Sme);
+        $successor = $this->user(TrainingRole::Sme);
+        $member = $this->user(TrainingRole::Member);
+        $batch = TrainingBatch::create(['title' => 'QA', 'scheduled_on' => today()]);
+        $batch->syncAssignments([['member_id' => $member->id, 'sme_id' => $sme->id]]);
+        $module = $batch->modules()->create(['title' => 'Modul', 'position' => 1, 'authored_by_id' => $sme->id]);
+
+        $batch->syncAssignments([['member_id' => $member->id, 'sme_id' => $successor->id]]);
+        $batch->smeSessions()->where('sme_id', $successor->id)->sole()->update(['status' => SmeTrainingSession::ATTENDED]);
+        $this->assertTrue($successor->can('editModule', [$batch, $module->refresh()]));
+        $this->assertFalse($sme->can('editModule', [$batch, $module]));
+    }
+
+    public function test_published_material_remains_available_during_review(): void
+    {
+        $member = $this->user(TrainingRole::Member);
+        $sme = $this->user(TrainingRole::Sme);
+        $batch = TrainingBatch::create(['title' => 'QA', 'scheduled_on' => today()->subDay()]);
+        $batch->assignments()->create(['member_id' => $member->id, 'sme_id' => $sme->id]);
+        $material = $batch->materials()->create([
+            'position' => 1, 'status' => TrainingMaterial::PENDING, 'version' => 2,
+            'title' => 'Draf baru', 'pdf_path' => 'draft.pdf',
+        ]);
+        $material->versions()->create([
+            'version' => 1, 'title' => 'Terbit', 'status' => TrainingMaterial::APPROVED, 'pdf_path' => 'published.pdf',
+        ]);
+        Storage::fake('local')->put('published.pdf', 'isi dari versi terbit');
+        $url = "/member/training/{$batch->id}/materi/{$material->id}";
+        $this->actingAs($member)->get("$url/pdf")->assertOk();
+        $this->post("$url/selesai", ['version' => 1])->assertRedirect();
+        $this->assertDatabaseHas('training_material_reads', ['training_material_id' => $material->id, 'version' => 1]);
+
+        $material->update(['status' => TrainingMaterial::APPROVED]);
+        $this->get("$url/pdf")->assertNotFound();
+    }
+
+    public function test_module_title_can_change_but_existing_attempts_lock_its_position(): void
+    {
+        $this->usePanel(TrainingRole::Sme);
+        $sme = auth()->user();
+        $member = $this->user(TrainingRole::Member);
+        $batch = TrainingBatch::create(['title' => 'QA', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $batch->syncAssignments([['member_id' => $member->id, 'sme_id' => $sme->id]]);
+        $batch->smeSessions()->sole()->update(['status' => SmeTrainingSession::ATTENDED]);
+        $module = $batch->modules()->create(['title' => 'Modul', 'position' => 1, 'authored_by_id' => $sme->id]);
+        $batch->assignments()->sole()->attempts()->create([
+            'number' => 1, 'training_module_id' => $module->id, 'score' => 100, 'answers' => [],
+        ]);
+
+        $page = Livewire::test(TrainingModules::class, ['record' => $batch->id]);
+        $page->assertActionHidden(TestAction::make('addModule')->table())
+            ->callAction(TestAction::make('editModule')->table($module), ['title' => 'Judul baru', 'position' => 3])
+            ->assertHasNoActionErrors();
+        $this->assertSame(1, $module->refresh()->position);
+        $this->assertSame('Judul baru', $module->title);
+    }
+
+    public function test_hr_can_recover_existing_orphaned_content_for_an_assigned_sme(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $hr = auth()->user();
+        $previous = $this->user(TrainingRole::Sme);
+        $successor = $this->user(TrainingRole::Sme);
+        $outsider = $this->user(TrainingRole::Sme);
+        $member = $this->user(TrainingRole::Member);
+        $batch = TrainingBatch::create(['title' => 'QA', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $batch->syncAssignments([['member_id' => $member->id, 'sme_id' => $successor->id]]);
+        $module = $batch->modules()->create(['title' => 'Modul lama', 'position' => 1, 'authored_by_id' => $previous->id]);
+        $question = $batch->questions()->create([
+            'prompt' => 'QA', 'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => 1,
+            'training_module_id' => $module->id, 'authored_by_id' => $previous->id,
+        ]);
+        $material = $batch->materials()->create([
+            'position' => 1, 'title' => 'QA', 'pdf_path' => 'qa.pdf',
+            'training_module_id' => $module->id, 'submitted_by_id' => $previous->id,
+        ]);
+        $action = TestAction::make('recoverContent')->table();
+        $this->actingAs($successor);
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])->assertActionHidden($action);
+        $this->assertFalse($successor->can('editModule', [$batch, $module]));
+
+        $this->actingAs($hr);
+        $page = Livewire::test(TrainingModules::class, ['record' => $batch->id])->assertActionVisible($action);
+        $page->callAction($action, ['previous_owner' => $previous->id, 'successor' => $outsider->id])
+            ->assertHasActionErrors(['successor']);
+        $page->set('mountedActions.0.data.successor', $successor->id)
+            ->call('callMountedAction')->assertHasNoActionErrors();
+        $this->assertSame($successor->id, $module->refresh()->authored_by_id);
+        $this->assertSame($successor->id, $question->refresh()->authored_by_id);
+        $this->assertSame($successor->id, $material->refresh()->submitted_by_id);
+
+        $batch->smeSessions()->sole()->update(['status' => SmeTrainingSession::ATTENDED]);
+        $this->assertTrue($successor->can('editModule', [$batch, $module]));
+        $this->assertTrue($successor->can('editQuestion', [$batch, $question]));
+        $this->assertTrue($successor->can('reviseMaterial', [$batch, $material]));
+    }
+
     private function usePanel(TrainingRole $role): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));

@@ -1,10 +1,14 @@
+import { useForm } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { drawPdfPage, loadPdf } from './pdf';
 
-export default function PdfReader({ url, title }) {
+export default function PdfReader({ url, title, read, version, completeHref }) {
     const stage = useRef(null);
     const target = useRef(null);
     const fullscreenButton = useRef(null);
+    const viewed = useRef(new Set());
+    const [viewedCount, setViewedCount] = useState(0);
+    const form = useForm({ version });
     const [pdf, setPdf] = useState(null);
     const [page, setPage] = useState(1);
     const [width, setWidth] = useState(0);
@@ -51,6 +55,8 @@ export default function PdfReader({ url, title }) {
                 canvas.style.height = render.viewport.height + 'px';
                 canvas.getContext('2d').drawImage(render.canvas, 0, 0);
                 canvas.setAttribute('aria-label', 'Halaman ' + page + ' dari ' + pdf.numPages);
+                viewed.current.add(page);
+                setViewedCount(viewed.current.size);
                 setState('ready');
             } catch {
                 if (active) setState('error');
@@ -90,7 +96,7 @@ export default function PdfReader({ url, title }) {
         <section className={'pdf-reader' + (expanded ? ' expanded' : '')} aria-label={title}>
             <div className="pdf-stage" ref={stage}>
                 {state === 'loading' && <p role="status">Memuat materi…</p>}
-                {state === 'error' && <p role="status">Pratinjau gagal dimuat. <a href={url} target="_blank" rel="noreferrer">Buka PDF</a>.</p>}
+                {state === 'error' && <p role="status">PDF gagal dimuat. Muat ulang halaman untuk mencoba lagi.</p>}
                 <canvas ref={target} hidden={state !== 'ready'} data-page />
             </div>
             <div className="reader-toolbar">
@@ -102,6 +108,21 @@ export default function PdfReader({ url, title }) {
                 <div>
                     <button type="button" ref={fullscreenButton} onClick={() => setExpanded(!expanded)} aria-pressed={expanded}>{expanded ? 'Tutup layar penuh' : 'Layar penuh'}</button>
                 </div>
+            </div>
+            <div className="reader-completion">
+                {read ? <span>Selesai dibaca</span> : (
+                    <>
+                        <span>{pdf && viewedCount === pdf.numPages
+                            ? 'Konfirmasi jika sudah selesai membaca.'
+                            : 'Buka semua halaman untuk menandai materi selesai.'}</span>
+                        <button type="button" className="outline-test"
+                            disabled={!pdf || viewedCount !== pdf.numPages || form.processing}
+                            onClick={() => form.post(completeHref, { preserveScroll: true })}>
+                            Tandai selesai dibaca
+                        </button>
+                    </>
+                )}
+                {form.errors.version && <span role="alert">{form.errors.version}</span>}
             </div>
         </section>
     );

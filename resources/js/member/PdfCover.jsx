@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { drawPdfPage, loadPdf } from './pdf';
+import PreviewLoading from './PreviewLoading';
 
 export default function PdfCover({ url }) {
     const target = useRef(null);
@@ -37,7 +38,8 @@ export default function PdfCover({ url }) {
     return (
         <div className="course-cover">
             <canvas ref={target} hidden={state !== 'ready'} role="img" aria-label="Pratinjau halaman pertama materi" />
-            {state !== 'ready' && <p>{state === 'loading' ? 'Memuat pratinjau…' : 'Pratinjau tidak tersedia.'}</p>}
+            {state === 'loading' && <PreviewLoading />}
+            {state === 'error' && <p role="status">Pratinjau tidak tersedia.</p>}
         </div>
     );
 }

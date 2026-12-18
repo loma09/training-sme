@@ -8,6 +8,7 @@ use App\Models\TrainingBatch;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ManageRelatedRecords;
 use Filament\Tables\Columns\TextColumn;
@@ -84,12 +85,42 @@ class TrainingResults extends ManageRelatedRecords
                         ? $record->moduleAttempts->first()?->created_at : $record->latestAttempt?->created_at)
                     ->dateTime('d M Y, H:i')->timezone('Asia/Jakarta')->placeholder('—'),
             ])
-            ->recordActions([$this->extendDeadlineAction()])
+            ->recordActions([$this->extendDeadlineAction(), $this->attemptHistoryAction()])
             ->filters([
                 SelectFilter::make('test_status')
                     ->label('Status post-test')
                     ->options(self::STATUSES)
                     ->query(fn (Builder $query, array $data): Builder => $query->withTestStatus($data['value'] ?? null)),
+            ]);
+    }
+
+    private function attemptHistoryAction(): Action
+    {
+        return Action::make('savedQuestions')
+            ->label('Versi soal')
+            ->authorize(fn (): bool => Gate::allows('viewQuestions', $this->getRecord()))
+            ->visible(fn (TrainingAssignment $record): bool => $record->attempts_count > 0)
+            ->modalHeading('Soal dan jawaban saat tes dikirim')
+            ->modalSubmitAction(false)
+            ->schema([
+                TextEntry::make('attempts')->hiddenLabel()->listWithLineBreaks()
+                    ->state(function (TrainingAssignment $record): array {
+                        Gate::authorize('viewQuestions', $this->getRecord());
+                        $modules = $this->getRecord()->modules->keyBy('id');
+
+                        return $record->attempts()->latest('number')->get()->flatMap(function ($attempt) use ($modules): array {
+                            $title = $modules->get($attempt->training_module_id)?->title ?? 'Post-test akhir';
+                            $lines = ["{$title} · Kiriman {$attempt->number} · Nilai {$attempt->score}/100"];
+                            foreach ($attempt->question_snapshot ?? [] as $question) {
+                                $selected = $attempt->answers[$question['id']] ?? null;
+                                $answer = $selected === null ? '—' : ($question['choices'][$selected] ?? '—');
+                                $correct = $question['choices'][$question['correct_index']] ?? '—';
+                                $lines[] = "{$question['prompt']} | Jawaban peserta {$answer} | Kunci {$correct}";
+                            }
+
+                            return $attempt->question_snapshot ? $lines : [...$lines, 'Versi soal belum tersimpan untuk hasil lama.'];
+                        })->all();
+                    }),
             ]);
     }
 

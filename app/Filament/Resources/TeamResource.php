@@ -4,6 +4,8 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\TeamResource\Pages\ListTeams;
 use App\Models\Team;
+use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -12,7 +14,9 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Unique;
+use Illuminate\Validation\ValidationException;
 
 class TeamResource extends Resource
 {
@@ -44,7 +48,21 @@ class TeamResource extends Resource
                 TextColumn::make('name')->label('Nama tim')->searchable()->sortable(),
                 TextColumn::make('department.name')->label('Departemen')->searchable()->sortable(),
             ])
-            ->recordActions([EditAction::make()]);
+            ->recordActions([EditAction::make()
+                ->using(fn (Team $record, array $data, Action $action): Team => DB::transaction(function () use ($record, $data, $action): Team {
+                    $team = Team::query()->lockForUpdate()->findOrFail($record->id);
+
+                    if ((int) $data['department_id'] !== (int) $team->department_id
+                        && User::query()->where('team_id', $team->id)->exists()) {
+                        throw ValidationException::withMessages([
+                            "mountedActions.{$action->getNestingIndex()}.data.department_id" => 'Tim masih memiliki anggota. Pindahkan anggota melalui menu Karyawan sebelum mengubah departemen tim.',
+                        ]);
+                    }
+
+                    $team->update($data);
+
+                    return $team;
+                }))]);
     }
 
     public static function getPages(): array

@@ -1,17 +1,42 @@
 import { Link, useForm } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Shell, { CourseTabs } from '../Shell';
 
-export default function Test({ batch, moduleTitle, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue }) {
-    const form = useForm({ answers: {} });
+export default function Test(props) {
+    return <PostTest key={props.batch.testHref + ':' + props.attemptToken} {...props} />;
+}
+
+function PostTest({ batch, moduleTitle, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue, attemptToken, nextModule }) {
+    const draftKey = attemptToken && 'training-quiz:' + attemptToken + ':' + quizRevision;
+    const [draft] = useState(() => {
+        try { return draftKey ? JSON.parse(sessionStorage.getItem(draftKey)) : null; }
+        catch { return null; }
+    });
+    const form = useForm({ answers: draft?.answers ?? {} });
+    const [sendError, setSendError] = useState('');
     const [step, setStep] = useState(0);
     const [review, setReview] = useState(false);
-    const [retry, setRetry] = useState(false);
+    const [retry, setRetry] = useState(Boolean(draft));
     const title = useRef(null);
     const question = questions[step];
     const answered = questions.filter(({ id }) => form.data.answers[id] !== undefined).length;
     const progressPercent = questions.length ? Math.round((answered / questions.length) * 100) : 0;
     const showingResult = latest && (!retry || passed || !remaining || deadlinePassed);
+
+    useEffect(() => {
+        if (!draftKey) return;
+        try {
+            if (Object.keys(form.data.answers).length) {
+                sessionStorage.setItem(draftKey, JSON.stringify({ answers: form.data.answers }));
+            } else {
+                sessionStorage.removeItem(draftKey);
+            }
+        } catch {}
+    }, [draftKey, form.data.answers]);
+
+    function clearDraft() {
+        try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
+    }
 
     function changeStep(index, showReview = false) {
         setStep(index);
@@ -20,11 +45,17 @@ export default function Test({ batch, moduleTitle, attempts, latest, remaining, 
     }
 
     function submit() {
-        form.transform((data) => ({ ...data, quiz_revision: quizRevision }));
+        setSendError('');
+        form.transform((data) => ({ ...data, quiz_revision: quizRevision, attempt_token: attemptToken }));
         form.post(batch.testHref, {
-            onSuccess: () => { form.reset(); setStep(0); setReview(false); setRetry(false); },
+            onSuccess: () => { clearDraft(); form.reset('answers'); setStep(0); setReview(false); setRetry(false); },
+            onNetworkError: () => {
+                setSendError('Pengiriman belum bisa dikonfirmasi. Periksa koneksi, lalu klik Kirim jawaban lagi.');
+                return false;
+            },
             onError: (errors) => {
                 if (errors.quiz_revision) {
+                    clearDraft();
                     form.reset('answers');
                     changeStep(0);
                 }
@@ -47,6 +78,7 @@ export default function Test({ batch, moduleTitle, attempts, latest, remaining, 
             <div className="quiz-layout">
                 <section className="quiz-paper" aria-labelledby="test-title">
                     <h2 id="test-title">{moduleTitle ? 'Post-test ' + moduleTitle : 'Post-test'}</h2>
+                    {sendError && <p role="alert" className="form-error">{sendError}</p>}
                     {firstError && <p role="alert" className="form-error">{Array.isArray(firstError) ? firstError[0] : firstError}</p>}
                     {deadlinePassed && (
                         <div className="test-deadline-notice">
@@ -70,7 +102,10 @@ export default function Test({ batch, moduleTitle, attempts, latest, remaining, 
                             {remaining > 0 && !passed && !deadlinePassed && (
                                 <button type="button" className="primary" onClick={() => setRetry(true)}>Kerjakan ulang</button>
                             )}
-                            {passed && moduleTitle && (
+                            {passed && nextModule && (
+                                <Link href={nextModule.href} className="primary">Lanjut ke {nextModule.title}</Link>
+                            )}
+                            {passed && moduleTitle && !nextModule && (
                                 <Link href={batch.href} className="outline-test">Kembali ke daftar modul</Link>
                             )}
                             <details className="attempt-history">

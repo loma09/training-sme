@@ -165,7 +165,7 @@ class SmeAttendance extends ManageRelatedRecords
                     ->authorize(fn (SmeTrainingSession $record): bool => $this->canReschedule($this->getRecord(), $record))
                     ->schema([
                         DatePicker::make('scheduled_on')->label('Tanggal baru')
-                            ->minDate(fn (SmeTrainingSession $record) => $record->scheduled_on->copy()->addDay()->max(today()))
+                            ->minDate(fn (SmeTrainingSession $record) => $record->scheduled_on->copy()->addDay()->max(today(TrainingBatch::POST_TEST_TIMEZONE)))
                             ->required(),
                     ])
                     ->action(function (SmeTrainingSession $record, array $data, Action $action): void {
@@ -206,7 +206,7 @@ class SmeAttendance extends ManageRelatedRecords
     {
         return Gate::allows('update', $batch)
             && $session->status === SmeTrainingSession::SCHEDULED
-            && ! $session->scheduled_on->isAfter(today())
+            && $session->scheduled_on->toDateString() <= today(TrainingBatch::POST_TEST_TIMEZONE)->toDateString()
             && $batch->assignments()->where('sme_id', $session->sme_id)->exists();
     }
 

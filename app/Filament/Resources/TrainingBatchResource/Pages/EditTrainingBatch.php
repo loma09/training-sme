@@ -9,6 +9,7 @@ use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class EditTrainingBatch extends EditRecord
 {
@@ -21,6 +22,7 @@ class EditTrainingBatch extends EditRecord
                 ->label('Materi')
                 ->url(fn (): string => TrainingBatchResource::getUrl('materials', ['record' => $this->getRecord()])),
             Action::make('questions')->label('Soal post-test')
+                ->authorize(fn (): bool => Gate::allows('viewQuestions', $this->getRecord()))
                 ->url(fn (): string => TrainingBatchResource::getUrl('questions', ['record' => $this->getRecord()])),
         ];
     }

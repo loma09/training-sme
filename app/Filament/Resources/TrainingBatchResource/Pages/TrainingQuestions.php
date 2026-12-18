@@ -45,7 +45,7 @@ class TrainingQuestions extends ManageRelatedRecords
     {
         $batch = $parameters['record'] ?? null;
 
-        return $batch instanceof TrainingBatch && Gate::allows('viewMaterials', $batch);
+        return $batch instanceof TrainingBatch && Gate::allows('viewQuestions', $batch);
     }
 
     public function getTitle(): string

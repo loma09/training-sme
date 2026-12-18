@@ -42,6 +42,12 @@ class TrainingBatchPolicy
         return $this->viewResults($user, $batch) || $this->isAssignedSme($user, $batch);
     }
 
+    public function viewQuestions(User $user, TrainingBatch $batch): bool
+    {
+        return $this->viewMaterials($user, $batch)
+            && ! $batch->assignments()->where('member_id', $user->id)->exists();
+    }
+
     public function submitMaterials(User $user, TrainingBatch $batch): bool
     {
         return $this->isAssignedSme($user, $batch)

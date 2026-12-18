@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['number', 'score', 'answers', 'training_module_id'])]
+#[Fillable(['number', 'score', 'answers', 'training_module_id', 'question_snapshot'])]
+#[Hidden(['question_snapshot'])]
 class TrainingAttempt extends Model
 {
     public const PASS_SCORE = 70;
@@ -23,6 +25,6 @@ class TrainingAttempt extends Model
 
     protected function casts(): array
     {
-        return ['answers' => 'array', 'score' => 'integer'];
+        return ['answers' => 'array', 'question_snapshot' => 'array', 'score' => 'integer'];
     }
 }
