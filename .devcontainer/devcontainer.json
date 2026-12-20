@@ -1,0 +1,9 @@
+{
+  "name": "Training SME Demo",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {"ghcr.io/devcontainers/features/docker-in-docker:2": {}},
+  "remoteUser": "vscode",
+  "forwardPorts": [8018],
+  "portsAttributes": {"8018": {"label": "Training SME Demo"}},
+  "postStartCommand": "bash .devcontainer/demo.sh"
+}
