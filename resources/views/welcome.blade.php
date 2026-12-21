@@ -33,9 +33,9 @@
 
     $tickerItems = [
         'Portal pelatihan internal PT Otsuka Indonesia',
-        'Masuk satu akun untuk seluruh peran',
-        'Materi berversi dengan persetujuan HR',
-        'Post-test otomatis dan siap dipasang di ponsel',
+        'Belajar sesuai urutan modul',
+        'Materi berstandar industri dan komprehensif',
+        'Post-test untuk tiap modul dan siap dipasang di ponsel',
     ];
 @endphp
 <!DOCTYPE html>
@@ -145,19 +145,6 @@
             transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
             transition-delay: 0ms;
         }
-        @media (hover: hover) {
-            .flow-card:hover {
-                transform: translate3d(0, -5px, 0) !important;
-            }
-        }
-        .js-anim .progress-fill-anim {
-            transform-origin: left center;
-            transform: scaleX(0.2);
-            transition: transform 950ms cubic-bezier(0.22, 1, 0.36, 1) 220ms;
-        }
-        .js-anim .is-visible .progress-fill-anim {
-            transform: scaleX(1);
-        }
         /* Smooth dropdown panel */
         .pill-menu-panel {
             transform-origin: top left;
@@ -234,19 +221,14 @@
             .ticker-track {
                 animation: none;
             }
-            .js-anim [data-reveal],
-            .js-anim .progress-fill-anim {
+            .js-anim [data-reveal] {
                 opacity: 1;
                 transform: none;
                 transition: none;
             }
             .pill-menu-panel,
-            .burger-line,
-            .flow-card {
+            .burger-line {
                 transition: none;
-            }
-            .flow-card:hover {
-                transform: none !important;
             }
             .ticker-track {
                 width: 100%;
@@ -288,10 +270,10 @@
         {{-- Full-bleed rounded-bottom hero with floating white pill navbar --}}
         <section class="relative mx-auto flex min-h-[620px] h-[min(calc(100dvh-130px),665px)] w-full flex-col overflow-hidden rounded-b-[28px] bg-[#16365c] sm:rounded-b-[38px]">
             <img
-                src="{{ asset('images/landing-hero.jpg') }}"
-                alt="Tiga karyawan PT Otsuka Indonesia berjalan bersama di area kampus kantor yang cerah"
-                width="1344"
-                height="756"
+                src="{{ asset('images/landing-hero-otsuka-factory.jpg') }}"
+                alt="Tiga orang berjalan di depan unit produksi PT Otsuka Indonesia"
+                width="1672"
+                height="941"
                 fetchpriority="high"
                 class="hero-photo-anim absolute inset-x-0 -top-20 h-[calc(100%+5rem)] w-full object-cover object-[50%_50%] sm:inset-0 sm:h-full sm:object-[50%_94%]"
             >
@@ -330,18 +312,10 @@
                             height="24"
                             class="block h-5 w-auto shrink-0 sm:h-6"
                         >
-                        <span class="hidden truncate pt-0.5 text-[14px] font-bold tracking-[-0.025em] text-ink sm:inline">Training SME</span>
                     </a>
 
                     <div class="flex items-center gap-1">
-                        @if ($user === null)
-                            <a
-                                href="#alur"
-                                class="hidden h-9 items-center rounded-full px-3 text-[13.5px] font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-otsuka-vibrant sm:inline-flex"
-                            >
-                                Alur
-                            </a>
-                        @elseif ($workspaceUrl !== null)
+                        @if ($workspaceUrl !== null)
                             <a
                                 href="{{ $workspaceUrl }}"
                                 class="hidden h-9 items-center rounded-full px-3 text-[13.5px] font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-100 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-otsuka-vibrant sm:inline-flex"
@@ -370,8 +344,8 @@
                         <span>Alur pelatihan</span>
                         <span class="text-xs text-slate-400">3 tahap</span>
                     </a>
-                    <a href="#peran" class="menu-close-link flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink transition-colors duration-150 hover:bg-slate-100">
-                        <span>Peran &amp; akses</span>
+                    <a href="#faq" class="menu-close-link flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink transition-colors duration-150 hover:bg-slate-100">
+                        <span>FAQ</span>
                     </a>
                     <div class="my-1.5 h-px bg-slate-100" role="separator"></div>
                     @if ($user === null)
@@ -388,11 +362,11 @@
 
             {{-- Centered headline, copy, and white pill CTA --}}
             <div class="relative z-10 mx-auto mt-auto w-full max-w-[780px] px-6 pb-9 text-center sm:pb-11">
-                <h1 class="hero-title-anim mx-auto max-w-[16ch] text-balance text-[clamp(2.1rem,4.7vw,3.85rem)] font-semibold leading-[1.06] tracking-[-0.035em] text-white [text-shadow:0_2px_22px_rgba(7,24,46,0.42)]">
-                    Kembangkan keahlian yang menggerakkan tim.
+                <h1 class="hero-title-anim mx-auto whitespace-nowrap text-[clamp(1rem,5.7vw,3.15rem)] font-semibold leading-[1.06] tracking-[-0.035em] text-white [text-shadow:0_2px_22px_rgba(7,24,46,0.42)]">
+                    Platform Pelatihan Karyawan
                 </h1>
                 <p class="hero-sub-anim mx-auto mt-3.5 max-w-[50ch] text-pretty text-[14px] leading-[1.58] text-white/92 sm:text-[15.5px] [text-shadow:0_1px_12px_rgba(7,24,46,0.48)]">
-                    Satu portal internal <span translate="no">PT&nbsp;Otsuka&nbsp;Indonesia</span> untuk akses materi terverifikasi HR, kehadiran SME, dan post-test otomatis.
+                    Akses pelatihan yang ditugaskan, pelajari materi, dan kerjakan post-test per modul.
                 </p>
                 <div class="hero-cta-anim mt-6 flex justify-center">
                     <a
@@ -405,167 +379,106 @@
             </div>
         </section>
 
-        {{-- Centered roles strip (mirrors Knoova's airy partner strip with real internal roles) --}}
-        <section data-reveal aria-label="Peran yang didukung" class="mx-auto w-full max-w-[1120px] px-6 py-12 text-center sm:py-16">
-            <p class="text-[13px] font-medium text-slate-500">
-                Terhubung untuk seluruh peran di <span translate="no">PT&nbsp;Otsuka&nbsp;Indonesia</span>
-            </p>
-            <div class="mt-7 flex flex-wrap items-center justify-center gap-x-8 gap-y-4 sm:gap-x-14">
-                <span class="inline-flex items-center gap-2 text-[14.5px] font-semibold tracking-[-0.01em] text-slate-400">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    Super Admin
-                </span>
-                <span class="inline-flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.015em] text-slate-500">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>
-                    SME Pendamping
-                </span>
-                <span class="inline-flex items-center gap-2 text-[18px] font-bold tracking-[-0.025em] text-ink">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                    Member
-                </span>
-                <span class="inline-flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.015em] text-slate-500">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
-                    HR Admin
-                </span>
-                <span class="inline-flex items-center gap-2 text-[14.5px] font-semibold tracking-[-0.01em] text-slate-400">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    Atasan
-                </span>
-            </div>
-        </section>
-
-        {{-- Centered 3-card showcase matching Knoova's clean card rhythm --}}
-        <section id="alur" class="scroll-mt-10 mx-auto w-full max-w-[1160px] px-6 pt-8 pb-20 sm:px-10 sm:pt-12 sm:pb-24">
+        <section id="alur" aria-labelledby="alur-title" class="scroll-mt-10 mx-auto w-full max-w-[1160px] px-6 py-16 sm:px-10 sm:py-24">
             <div data-reveal class="mx-auto max-w-[540px] text-center">
-                <h2 class="text-balance text-[clamp(1.9rem,3.9vw,3rem)] font-semibold leading-[1.09] tracking-[-0.035em] text-ink">
-                    Alur pelatihan dalam satu pintu
+                <h2 id="alur-title" class="text-balance text-[clamp(1.9rem,3.9vw,3rem)] font-semibold leading-[1.09] tracking-[-0.035em] text-ink">
+                    Alur pelatihan
                 </h2>
-                <p class="mt-3.5 text-pretty text-[15px] leading-[1.6] text-slate-500">
-                    Setiap tahap dari penjadwalan hingga audit terhubung rapi tanpa perlu berpindah aplikasi.
+                <p class="mt-3.5 text-pretty text-[15px] leading-[1.6] text-slate-600">
+                    Mulai dari Training Saya dan selesaikan modul sesuai urutan.
                 </p>
             </div>
 
-            <ol class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-                {{-- Card 1: Batch & Kehadiran --}}
-                <li data-reveal style="--reveal-delay: 0ms" class="flow-card group flex flex-col rounded-[24px] bg-[#f4f6fa] p-6 ring-1 ring-slate-200/70 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
-                    <div class="relative flex h-44 flex-col justify-between overflow-hidden rounded-[16px] bg-white p-4 ring-1 ring-slate-200/70" aria-hidden="true">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-ink">Batch Orientasi GMP</span>
-                            <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Hadir</span>
-                        </div>
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11.5px]">
-                                <span class="text-slate-600">Jadwal ulang SME</span>
-                                <span class="font-semibold tabular-nums text-ink">Maks. 2 kali</span>
+            <ol class="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
+                <li data-reveal class="rounded-3xl border border-slate-200 bg-[#f4f6fa] p-4 sm:p-5">
+                    <div class="min-h-42 overflow-hidden rounded-xl border border-[#dce5f0] bg-white p-3 text-[#102035]" aria-hidden="true">
+                        <p class="text-sm font-semibold">Training Saya</p>
+                        <div class="mt-3 rounded-lg border border-[#dce5f0] px-3 py-2.5 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="font-semibold">Pengendalian Dokumen</p>
+                                <span class="rounded-full bg-[#f3f7fb] px-2 py-1 text-[11px] font-medium text-slate-600">Belum tes</span>
                             </div>
-                            <div class="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11.5px]">
-                                <span class="text-slate-600">Rekap kehadiran</span>
-                                <span class="font-semibold text-otsuka-vibrant">Ekspor Excel</span>
-                            </div>
+                            <p class="mt-2 text-[11px] text-slate-600">2 modul tersedia</p>
+                            <p class="mt-3 border-t border-[#dce5f0] pt-2 font-semibold text-[#005797]">Buka materi</p>
                         </div>
                     </div>
-                    <div class="mt-6">
-                        <span class="text-xs font-semibold tabular-nums text-otsuka-vibrant">Tahap 1</span>
-                        <h3 class="mt-1.5 text-[18px] font-semibold tracking-[-0.02em] text-ink">Penjadwalan &amp; kehadiran SME</h3>
-                        <p class="mt-2 text-sm leading-[1.6] text-slate-600 text-pretty">
-                            HR menetapkan batch, SME pendamping, dan peserta. Kehadiran dicatat lengkap beserta riwayat jadwal ulang.
-                        </p>
-                    </div>
+                    <h3 class="mt-5 text-lg font-semibold tracking-[-0.02em] text-ink">1. Buka training</h3>
+                    <p class="mt-2 text-pretty text-sm leading-relaxed text-slate-600">
+                        Masuk ke Training Saya, pilih pelatihan yang ditugaskan, lalu klik Buka materi.
+                    </p>
                 </li>
 
-                {{-- Card 2: Center featured card with tilted cobalt plate --}}
-                <li data-reveal style="--reveal-delay: 90ms" class="flow-card group flex flex-col rounded-[24px] bg-[#f4f6fa] p-6 ring-1 ring-slate-200/70 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
-                    <div class="relative flex h-44 items-center justify-center overflow-hidden rounded-[16px] bg-white p-5 ring-1 ring-slate-200/70" aria-hidden="true">
-                        <div class="w-full max-w-[230px] -rotate-2 rounded-2xl bg-otsuka-vibrant p-4 text-white shadow-[0_14px_30px_-6px_rgba(11,95,215,0.42)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:rotate-0 group-hover:scale-[1.03] motion-reduce:transition-none">
-                            <div class="flex items-center justify-between text-[11px] text-white/80">
-                                <span>Versi 2</span>
-                                <span>PDF &amp; PPTX</span>
+                <li data-reveal style="--reveal-delay: 90ms" class="rounded-3xl border border-slate-200 bg-[#f4f6fa] p-4 sm:p-5">
+                    <div class="min-h-42 overflow-hidden rounded-xl border border-[#dce5f0] bg-white text-[#102035]" aria-hidden="true">
+                        <div class="bg-[#101728] p-3">
+                            <div class="rounded-lg bg-white px-3 py-2.5 text-xs">
+                                <p class="font-semibold">Panduan Pengendalian Dokumen</p>
+                                <p class="mt-2 text-[11px] text-slate-600">Cara mengenali versi dokumen kerja.</p>
                             </div>
-                            <p class="mt-2.5 text-[14px] font-semibold leading-snug">Modul Pengendalian Dokumen Kerja</p>
-                            <div class="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white/16 px-2.5 py-0.5 text-[11px] font-medium text-white">
-                                <span class="h-1.5 w-1.5 rounded-full bg-emerald-300"></span>
-                                Disetujui HR
+                            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-100">
+                                <span>Sebelumnya</span>
+                                <span class="tabular-nums">3 / 3</span>
+                                <span>Berikutnya</span>
                             </div>
                         </div>
+                        <div class="p-3">
+                            <p class="rounded-md bg-[#005797] px-2 py-1.5 text-center text-[11px] font-semibold text-white">Tandai selesai dibaca</p>
+                        </div>
                     </div>
-                    <div class="mt-6">
-                        <span class="text-xs font-semibold tabular-nums text-otsuka-vibrant">Tahap 2</span>
-                        <h3 class="mt-1.5 text-[18px] font-semibold tracking-[-0.02em] text-ink">Materi berversi &amp; review HR</h3>
-                        <p class="mt-2 text-sm leading-[1.6] text-slate-600 text-pretty">
-                            Setelah tercatat hadir, SME mengunggah PDF atau PowerPoint per modul. Setiap revisi dan catatan HR tersimpan utuh.
-                        </p>
-                    </div>
+                    <h3 class="mt-5 text-lg font-semibold tracking-[-0.02em] text-ink">2. Baca materi modul</h3>
+                    <p class="mt-2 text-pretty text-sm leading-relaxed text-slate-600">
+                        Mulai dari modul pertama. Buka semua halaman di setiap materi, lalu klik Tandai selesai dibaca.
+                    </p>
                 </li>
 
-                {{-- Card 3: Belajar, Post-test & Audit --}}
-                <li data-reveal style="--reveal-delay: 180ms" class="flow-card group flex flex-col rounded-[24px] bg-[#f4f6fa] p-6 ring-1 ring-slate-200/70 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
-                    <div class="relative flex h-44 flex-col justify-between overflow-hidden rounded-[16px] bg-white p-4 ring-1 ring-slate-200/70" aria-hidden="true">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-ink">Post-test Modul 1</span>
-                            <span class="text-xs font-semibold tabular-nums text-otsuka-vibrant">8 / 10</span>
+                <li data-reveal style="--reveal-delay: 180ms" class="rounded-3xl border border-slate-200 bg-[#f4f6fa] p-4 sm:p-5">
+                    <div class="min-h-42 overflow-hidden rounded-xl border border-[#dce5f0] bg-white text-[#102035]" aria-hidden="true">
+                        <p class="border-b border-[#dce5f0] px-3 py-2.5 text-sm font-semibold">Modul training</p>
+                        <p class="border-b border-[#dce5f0] bg-[#f3f7fb] px-3 py-2 text-xs font-semibold text-[#005797]">− Modul 1</p>
+                        <div class="border-l-2 border-[#005797] bg-[#eaf3fe] px-3 py-2 text-[11px]">
+                            <p class="font-semibold text-[#005797]">Pengendalian dokumen</p>
+                            <p class="mt-0.5 text-slate-600">Selesai dibaca</p>
                         </div>
-                        <div>
-                            <div class="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                                <div class="progress-fill-anim h-full w-4/5 rounded-full bg-otsuka-vibrant"></div>
-                            </div>
-                            <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
-                                <span>Nilai lulus 70</span>
-                                <span class="tabular-nums">Maks. 3 percobaan</span>
-                            </div>
+                        <div class="px-3 py-2">
+                            <p class="rounded-md bg-[#005797] px-2 py-1.5 text-center text-[11px] font-semibold text-white">Mulai post-test modul</p>
                         </div>
-                        <div class="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11.5px]">
-                            <span class="text-slate-600">Jejak perubahan</span>
-                            <span class="font-semibold text-ink">Log audit aktif</span>
+                        <div class="flex items-center justify-between gap-2 border-t border-[#dce5f0] px-3 py-2 text-[11px]">
+                            <p class="font-semibold">+ Modul 2</p>
+                            <span class="font-medium text-slate-600">Terkunci</span>
                         </div>
                     </div>
-                    <div class="mt-6">
-                        <span class="text-xs font-semibold tabular-nums text-otsuka-vibrant">Tahap 3</span>
-                        <h3 class="mt-1.5 text-[18px] font-semibold tracking-[-0.02em] text-ink">Belajar, post-test &amp; audit</h3>
-                        <p class="mt-2 text-sm leading-[1.6] text-slate-600 text-pretty">
-                            Peserta membaca materi di portal, mengerjakan tes per modul atau akhir, dan semua perubahan terekam di log audit.
-                        </p>
-                    </div>
+                    <h3 class="mt-5 text-lg font-semibold tracking-[-0.02em] text-ink">3. Kerjakan post-test</h3>
+                    <p class="mt-2 text-pretty text-sm leading-relaxed text-slate-600">
+                        Post-test terbuka setelah semua materi modul selesai dibaca. Lulus post-test untuk membuka modul berikutnya.
+                    </p>
                 </li>
             </ol>
         </section>
 
-        {{-- Compact role-routing summary (reflects real 1-path login) --}}
-        <section id="peran" class="scroll-mt-10 mx-auto w-full max-w-[1160px] px-6 pb-20 sm:px-10">
-            <div data-reveal class="rounded-[28px] bg-[#f4f6fa] px-6 py-10 ring-1 ring-slate-200/70 sm:px-10 sm:py-12">
-                <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                    <div class="max-w-[50ch]">
-                        <h2 class="text-balance text-[1.5rem] font-semibold tracking-[-0.03em] text-ink sm:text-[1.85rem]">
-                            Satu login, langsung ke ruang kerja Anda
-                        </h2>
-                        <p class="mt-2 text-sm leading-[1.6] text-slate-600 sm:text-[15px]">
-                            Masuk dengan email dan kata sandi karyawan. Sistem otomatis mengarahkan halaman sesuai peran dan dapat dipasang di ponsel sebagai aplikasi web.
-                        </p>
-                    </div>
-                    <a
-                        href="{{ $homeUrl }}"
-                        class="inline-flex h-11 shrink-0 touch-manipulation items-center justify-center rounded-full bg-ink px-6 text-sm font-medium text-white transition-colors duration-150 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-                    >
-                        {{ $heroActionLabel }}
-                    </a>
+        <section id="faq" aria-labelledby="faq-title" class="scroll-mt-10 mx-auto w-full max-w-[1160px] px-6 pb-16 sm:px-10 sm:pb-24">
+            <div data-reveal class="grid gap-6 rounded-[28px] border border-slate-200 bg-[#f4f6fa] px-5 py-8 sm:px-8 md:grid-cols-[1fr_2fr] md:gap-10">
+                <div>
+                    <h2 id="faq-title" class="text-3xl font-semibold tracking-[-0.03em] text-ink">FAQ</h2>
+                    <p class="mt-2 text-sm text-slate-600">Pertanyaan umum seputar portal pelatihan.</p>
                 </div>
-
-                <div class="mt-8 grid grid-cols-1 gap-6 border-t border-slate-200/90 pt-8 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                        <h3 class="text-sm font-semibold text-ink">Member</h3>
-                        <p class="mt-1 text-[13.5px] leading-[1.55] text-slate-600">Buka Training Saya, baca modul disetujui, dan kerjakan post-test sebelum tenggat.</p>
-                    </div>
-                    <div>
-                        <h3 class="text-sm font-semibold text-ink">HR Admin &amp; SME</h3>
-                        <p class="mt-1 text-[13.5px] leading-[1.55] text-slate-600">Akses Kelola Training untuk batch, materi, soal PDF, kehadiran, dan data transisi.</p>
-                    </div>
-                    <div>
-                        <h3 class="text-sm font-semibold text-ink">Atasan</h3>
-                        <p class="mt-1 text-[13.5px] leading-[1.55] text-slate-600">Pantau daftar anggota tim beserta departemen dan jabatannya di satu halaman.</p>
-                    </div>
-                    <div>
-                        <h3 class="text-sm font-semibold text-ink">Super Admin</h3>
-                        <p class="mt-1 text-[13.5px] leading-[1.55] text-slate-600">Kelola direktori akun, impor karyawan Excel, backup data, dan log audit sistem.</p>
-                    </div>
+                <div class="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    @foreach ([
+                        'Bagaimana cara masuk ke portal?' => 'Klik Masuk, lalu gunakan email dan kata sandi akun karyawan Anda.',
+                        'Bagaimana kalau saya lupa kata sandi?' => 'Gunakan Lupa kata sandi? dan masukkan email yang terdaftar. Ikuti tautan pemulihan yang dikirim ke email Anda.',
+                        'Kapan saya bisa mulai pelatihan?' => 'Buka Training Saya untuk melihat penugasan dan tanggal mulai. Materi dapat dibuka setelah jadwal mulai dan materi disetujui HR.',
+                        'Mengapa post-test atau modul berikutnya terkunci?' => 'Selesaikan semua materi dalam modul untuk membuka post-test. Modul berikutnya terbuka setelah Anda lulus post-test modul sebelumnya.',
+                    ] as $question => $answer)
+                        <details class="group">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 text-sm font-semibold text-ink hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-otsuka-vibrant [&::-webkit-details-marker]:hidden">
+                                {{ $question }}
+                                <span aria-hidden="true" class="shrink-0 text-base leading-none text-otsuka-vibrant">
+                                    <span class="group-open:hidden">+</span>
+                                    <span class="hidden group-open:inline">−</span>
+                                </span>
+                            </summary>
+                            <p class="px-4 pb-4 text-sm leading-relaxed text-slate-600">{{ $answer }}</p>
+                        </details>
+                    @endforeach
                 </div>
             </div>
         </section>
@@ -577,14 +490,7 @@
                 <img src="{{ asset('images/brand/otsuka.png') }}" alt="Otsuka" width="55" height="24" class="block h-5 w-auto" loading="lazy">
                 <span translate="no">PT&nbsp;Otsuka&nbsp;Indonesia</span>
             </div>
-            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <a href="#alur" class="transition-colors duration-150 hover:text-ink">Alur pelatihan</a>
-                <a href="#peran" class="transition-colors duration-150 hover:text-ink">Peran &amp; akses</a>
-                @if ($user === null)
-                    <a href="{{ route('member.recovery.request') }}" class="transition-colors duration-150 hover:text-ink">Lupa kata sandi?</a>
-                @endif
-                <a href="{{ $homeUrl }}" class="font-medium text-ink transition-colors duration-150 hover:text-otsuka-vibrant">{{ $navActionLabel }}</a>
-            </div>
+            <p>All rights reserved.</p>
         </div>
     </footer>
 
