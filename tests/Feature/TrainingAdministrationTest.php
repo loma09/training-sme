@@ -8,7 +8,6 @@ use App\Filament\Resources\PositionResource\Pages\ListPositions;
 use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
-use App\Filament\Widgets\PositionHierarchy;
 use App\Models\Department;
 use App\Models\Position;
 use App\Models\Team;
@@ -17,6 +16,7 @@ use App\Models\TrainingBatch;
 use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\FactoryEmployeeDemoSeeder;
+use Database\Seeders\FactoryOrganizationSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -195,11 +195,16 @@ class TrainingAdministrationTest extends TestCase
     {
         $this->seed(FactoryEmployeeDemoSeeder::class);
         $this->seed(FactoryEmployeeDemoSeeder::class);
-        $operations = Department::where('name', 'Produksi')->sole();
-        $operator = $operations->positions()->where('name', 'Operator Produksi')->sole();
-        $this->assertSame('Kepala Regu', $operator->reportsTo->name);
-        $this->assertSame('Plant Head', $operations->positions()->where('name', 'Production Manager')->sole()->reportsTo->name);
-        $this->assertCount(11, Department::all());
+        $operations = Department::where('name', 'Technical Operation')->sole();
+        $operator = $operations->positions()->where('name', 'LVP Softbag')->sole();
+        $this->assertSame('Parenteral Prod.', $operator->reportsTo->name);
+        $director = $operations->positions()->where('name', 'Technical Operation')->sole()->reportsTo;
+        $this->assertSame('Plant Director', $director->name);
+        $this->assertSame('President Director', $director->reportsTo->name);
+        $this->assertSame('QMS', Position::where('name', 'QC')->sole()->reportsTo->name);
+        $this->assertSame('Supply Chain', Position::where('name', 'Warehouse')->sole()->reportsTo->name);
+        $this->assertSame('Finance & Acct.', Position::where('name', 'IT')->sole()->reportsTo->name);
+        $this->assertCount(5, Department::all());
 
         $profiles = User::where('employee_number', 'like', 'DEMO-PABRIK-%')->orderBy('employee_number')->get();
         $this->assertCount(5, $profiles);
@@ -209,11 +214,16 @@ class TrainingAdministrationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
         Livewire::test(ListUsers::class)->assertCanSeeTableRecords($profiles)->assertSee('Tanpa akun');
-        Livewire::test(ListDepartments::class)->assertOk();
-        Livewire::withoutLazyLoading()->test(PositionHierarchy::class)
-            ->assertSee('Hierarki jabatan per departemen')
-            ->assertSee('Melapor ke Plant Head')
-            ->assertSee('Inspector QC');
+        Livewire::test(ListDepartments::class)
+            ->assertOk()
+            ->assertCanSeeTableRecords([$operations])
+            ->assertSeeHtml('<details class="org-department"')
+            ->assertSee('Melapor ke Plant Director')
+            ->assertSee('LVP Softbag')
+            ->assertDontSee('Hierarki jabatan per departemen')
+            ->searchTable('QMS')
+            ->assertCanNotSeeTableRecords([$operations])
+            ->assertDontSee('LVP Softbag');
 
         Filament::setCurrentPanel(Filament::getPanel('workspace'));
         $this->actingAs($this->employee(TrainingRole::HrAdmin), 'web');
@@ -226,6 +236,23 @@ class TrainingAdministrationTest extends TestCase
             ])
             ->call('create')
             ->assertHasFormErrors(['assignments.0.member_id']);
+    }
+
+    public function test_factory_chart_preserves_existing_employee_positions(): void
+    {
+        $management = Department::create(['name' => 'Manajemen Pabrik']);
+        $legacyHead = $management->positions()->create(['name' => 'Plant Head']);
+        $operations = Department::create(['name' => 'Produksi']);
+        $original = $operations->positions()->create(['name' => 'Operator Produksi', 'reports_to_id' => $legacyHead->id]);
+        $employee = $this->employee();
+        $employee->update(['department_id' => $operations->id, 'position_id' => $original->id]);
+
+        $this->seed(FactoryOrganizationSeeder::class);
+        $this->seed(FactoryOrganizationSeeder::class);
+
+        $this->assertTrue($employee->fresh()->position->is($original));
+        $this->assertTrue($original->fresh()->reportsTo->is($legacyHead));
+        $this->assertSame('Plant Director', $legacyHead->fresh()->reportsTo->name);
     }
 
     private function employee(TrainingRole $role = TrainingRole::Member): User

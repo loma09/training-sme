@@ -4,7 +4,6 @@ namespace App\Filament\Resources\DepartmentResource\Pages;
 
 use App\Filament\Resources\DepartmentResource;
 use App\Filament\Resources\PositionResource;
-use App\Filament\Widgets\PositionHierarchy;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -15,12 +14,7 @@ class ListDepartments extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return 'Kelola departemen dan tentukan jabatan yang menjadi atasan.';
-    }
-
-    protected function getHeaderWidgets(): array
-    {
-        return [PositionHierarchy::class];
+        return 'Klik nama departemen untuk melihat hierarki jabatannya.';
     }
 
     protected function getHeaderActions(): array

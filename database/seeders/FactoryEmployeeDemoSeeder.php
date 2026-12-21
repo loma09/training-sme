@@ -15,11 +15,11 @@ class FactoryEmployeeDemoSeeder extends Seeder
 
         DB::transaction(function (): void {
             $employees = [
-                ['DEMO-PABRIK-001', 'Ardi Pratama', 'Produksi', 'Operator Produksi'],
-                ['DEMO-PABRIK-002', 'Nadia Putri', 'Produksi', 'Kepala Regu'],
-                ['DEMO-PABRIK-003', 'Citra Lestari', 'QA / QC', 'Inspector QC'],
-                ['DEMO-PABRIK-004', 'Raka Mahendra', 'Engineering & Maintenance', 'Teknisi Maintenance'],
-                ['DEMO-PABRIK-005', 'Sinta Rahma', 'PPIC', 'Production Planner'],
+                ['DEMO-PABRIK-001', 'Ardi Pratama', 'Technical Operation', 'LVP Softbag'],
+                ['DEMO-PABRIK-002', 'Nadia Putri', 'Technical Operation', 'Parenteral Prod.'],
+                ['DEMO-PABRIK-003', 'Citra Lestari', 'QMS', 'Phys-Chem'],
+                ['DEMO-PABRIK-004', 'Raka Mahendra', 'Technical Operation', 'Maintenance'],
+                ['DEMO-PABRIK-005', 'Sinta Rahma', 'General Operation', 'Supply Chain'],
             ];
 
             foreach ($employees as [$number, $name, $departmentName, $positionName]) {

@@ -10,6 +10,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
 
 class DepartmentResource extends Resource
@@ -36,8 +37,12 @@ class DepartmentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('name')->recordTitleAttribute('name')
+            ->modifyQueryUsing(fn ($query) => $query->with([
+                'positions' => fn ($positions) => $positions->with('reportsTo.department')->withCount('employees')->orderBy('id'),
+            ]))
             ->columns([
-                TextColumn::make('name')->label('Nama departemen')->searchable()->sortable(),
+                ViewColumn::make('name')->label('Nama departemen')->searchable()->sortable()
+                    ->disabledClick()->view('filament.departments.hierarchy-column'),
                 TextColumn::make('employees_count')->label('Karyawan')->counts('employees')->sortable(),
                 TextColumn::make('positions_count')->label('Jabatan')->counts('positions')->sortable(),
                 TextColumn::make('teams_count')->label('Tim')->counts('teams')->sortable(),

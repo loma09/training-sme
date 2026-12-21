@@ -9,7 +9,7 @@
                 <span>{{ $position->employees_count }} karyawan</span>
             </div>
             @if ($branches->has($position->id))
-                @include('filament.widgets.position-branches', ['parent' => $position->id])
+                @include('filament.departments.position-branches', ['parent' => $position->id])
             @endif
         </li>
     @endforeach

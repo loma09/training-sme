@@ -11,55 +11,90 @@ class FactoryOrganizationSeeder extends Seeder
     public function run(): void
     {
         DB::transaction(function (): void {
-            $management = Department::firstOrCreate(['name' => 'Manajemen Pabrik']);
-            $plantHead = $management->positions()->firstOrCreate(['name' => 'Plant Head']);
-
+            // Plant Division Organisation Chart, effective 1 July 2017.
             $structure = [
-                'Produksi' => [
-                    'Production Manager' => null, 'Section Head Produksi' => 'Production Manager',
-                    'Supervisor Produksi' => 'Section Head Produksi', 'Kepala Regu' => 'Supervisor Produksi',
-                    'Admin Produksi' => 'Supervisor Produksi', 'Operator Produksi' => 'Kepala Regu',
-                    'Helper Produksi' => 'Kepala Regu',
+                'Manajemen Pabrik' => [
+                    'President Director' => null,
+                    'Plant Director' => 'President Director',
                 ],
-                'PPIC' => [
-                    'PPIC Manager' => null, 'Supervisor PPIC' => 'PPIC Manager',
-                    'Production Planner' => 'Supervisor PPIC', 'Inventory Controller' => 'Supervisor PPIC',
+                'Technical Operation' => [
+                    'Technical Operation' => 'Plant Director',
+                    'Parenteral Prod.' => 'Technical Operation',
+                    'LVP Plab' => 'Parenteral Prod.',
+                    'LVP Softbag' => 'Parenteral Prod.',
+                    'SVP' => 'Parenteral Prod.',
+                    'Non Parenteral Prod.' => 'Technical Operation',
+                    'ID' => 'Non Parenteral Prod.',
+                    'MO' => 'Non Parenteral Prod.',
+                    'EN' => 'Non Parenteral Prod.',
+                    'Engineering' => 'Technical Operation',
+                    'Utility' => 'Engineering',
+                    'Maintenance' => 'Engineering',
+                    'Supporting' => 'Engineering',
                 ],
-                'Warehouse & Logistics' => [
-                    'Warehouse & Logistics Manager' => null, 'Supervisor Gudang' => 'Warehouse & Logistics Manager',
-                    'Kepala Regu Gudang' => 'Supervisor Gudang', 'Operator Gudang' => 'Kepala Regu Gudang',
-                    'Helper Gudang' => 'Kepala Regu Gudang',
+                'QMS' => [
+                    'QMS' => 'Plant Director',
+                    'QC' => 'QMS',
+                    'Phys-Chem' => 'QC',
+                    'Biological' => 'QC',
+                    'QA' => 'QMS',
+                    'GMP & Doc.' => 'QA',
+                    'Validation' => 'QA',
+                    'MPD' => 'QMS',
+                    'Prod. & Process Dev.' => 'MPD',
+                    'Material Dev.' => 'MPD',
+                    'Compliance & PV' => 'QMS',
+                    'Registration' => 'Compliance & PV',
+                    'Complaint Handling' => 'Compliance & PV',
+                    'Audit' => 'Compliance & PV',
                 ],
-                'QA / QC' => [
-                    'QA / QC Manager' => null, 'Section Head QA' => 'QA / QC Manager',
-                    'Supervisor QC' => 'QA / QC Manager', 'Inspector QC' => 'Supervisor QC',
+                'General Operation' => [
+                    'General Operation' => 'Plant Director',
+                    'Legal & Env. Officer' => 'General Operation',
+                    'Supply Chain' => 'General Operation',
+                    'Logistic' => 'Supply Chain',
+                    'Warehouse' => 'Supply Chain',
+                    'HRD & GA' => 'General Operation',
+                    'Recr. & Train. Dev. IR' => 'HRD & GA',
+                    'General Service & HSE' => 'HRD & GA',
                 ],
-                'Engineering & Maintenance' => [
-                    'Engineering & Maintenance Manager' => null,
-                    'Section Head Utility' => 'Engineering & Maintenance Manager',
-                    'Supervisor Maintenance' => 'Engineering & Maintenance Manager',
-                    'Teknisi Maintenance' => 'Supervisor Maintenance', 'Operator Utility' => 'Section Head Utility',
+                'Finance & Acct.' => [
+                    'Finance & Acct.' => 'Plant Director',
+                    'Accounting' => 'Finance & Acct.',
+                    'Finance' => 'Finance & Acct.',
+                    'IT' => 'Finance & Acct.',
                 ],
-                'HSE / EHS' => [
-                    'HSE Manager' => null, 'Supervisor HSE' => 'HSE Manager',
-                    'Petugas K3' => 'Supervisor HSE', 'Petugas Lingkungan' => 'Supervisor HSE',
-                ],
-                'HRGA' => ['HRGA Manager' => null, 'Staf HRGA' => 'HRGA Manager'],
-                'Finance / Accounting' => ['Finance Manager' => null, 'Staf Accounting' => 'Finance Manager'],
-                'IT' => ['IT Manager' => null, 'IT Support' => 'IT Manager'],
-                'Procurement / Purchasing' => ['Procurement Manager' => null, 'Staf Purchasing' => 'Procurement Manager'],
             ];
 
+            $positions = [];
             foreach ($structure as $departmentName => $roles) {
                 $department = Department::firstOrCreate(['name' => $departmentName]);
-                $positions = [];
                 foreach ($roles as $name => $parent) {
                     $positions[$name] = $department->positions()->firstOrCreate(
                         ['name' => $name],
-                        ['reports_to_id' => $parent === null ? $plantHead->id : $positions[$parent]->id],
+                        ['reports_to_id' => $parent === null ? null : $positions[$parent]->id],
                     );
                 }
             }
+
+            // Attach the previous default root only when it has no superior and is not already above Plant Director.
+            $management = $positions['Plant Director']->department;
+            $legacyHead = $management->positions()->where('name', 'Plant Head')->whereNull('reports_to_id')->first();
+            if ($legacyHead === null) {
+                return;
+            }
+
+            $ancestors = [];
+            $parent = $positions['Plant Director'];
+            while ($parent !== null) {
+                if ($parent->is($legacyHead) || isset($ancestors[$parent->id])) {
+                    return;
+                }
+                $ancestors[$parent->id] = true;
+                $parent = $parent->reportsTo;
+            }
+
+            $legacyHead->update(['reports_to_id' => $positions['Plant Director']->id]);
         });
     }
 }
