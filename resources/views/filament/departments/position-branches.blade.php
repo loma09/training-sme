@@ -7,6 +7,18 @@
                     <span>Melapor ke {{ $position->reportsTo->name }} · {{ $position->reportsTo->department->name }}</span>
                 @endif
                 <span>{{ $position->employees_count }} karyawan</span>
+                @can('delete', $position)
+                    <x-filament::button
+                        type="button"
+                        size="xs"
+                        color="danger"
+                        outlined
+                        wire:click.stop="mountAction('deletePosition', { department: {{ $position->department_id }}, position: {{ $position->id }} })"
+                        aria-label="Hapus jabatan {{ $position->name }}"
+                    >
+                        Hapus
+                    </x-filament::button>
+                @endcan
             </div>
             @if ($branches->has($position->id))
                 @include('filament.departments.position-branches', ['parent' => $position->id])

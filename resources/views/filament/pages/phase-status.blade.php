@@ -7,13 +7,12 @@
                         Peta Rilis Bertahap Sistem Training SME
                     </h2>
                     <p class="text-sm text-gray-600 dark:text-gray-300 max-w-3xl">
-                        Halaman ini menampilkan tahap proses yang sudah aktif digunakan dan tahap yang dijadwalkan pada rilis berikutnya.
-                        Selama masa transisi sebelum Fase 2 aktif, gunakan menu <strong>Batch training → Data transisi</strong> untuk mengunduh template dan mengimpor absensi serta nilai dari Excel.
+                        Atur kehadiran sosialisasi saat membuat batch. Buka <strong>Kepatuhan & evaluasi</strong> untuk memantau hasil dan tindak lanjut.
                     </p>
                 </div>
                 <div class="shrink-0">
                     <x-filament::badge color="success" size="lg">
-                        Fase 1 Aktif
+                        Fase 1–3
                     </x-filament::badge>
                 </div>
             </div>
@@ -38,7 +37,7 @@
                     <ul class="space-y-2.5 text-sm text-gray-700 dark:text-gray-200">
                         @foreach ($phase['items'] as $item)
                             <li class="flex items-start gap-2.5">
-                                @if ($index === 0)
+                                @if ($phase['badge'] === 'success')
                                     <span class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" aria-hidden="true">
                                         <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" /></svg>
                                     </span>

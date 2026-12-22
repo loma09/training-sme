@@ -7,6 +7,7 @@ use App\Models\TrainingAttempt;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
 use App\Models\TrainingModule;
+use App\Services\TrainingFollowUp;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -32,7 +33,7 @@ class MemberTrainingController extends Controller
         $pattern = '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
         $forMember = fn ($query) => $query->where('member_id', $request->user()->id);
         $today = today(TrainingBatch::POST_TEST_TIMEZONE)->toDateString();
-        $assigned = TrainingBatch::query()->whereHas('assignments', $forMember);
+        $assigned = TrainingBatch::query()->whereNull('archived_at')->whereHas('assignments', $forMember);
         $passedCount = (clone $assigned)->whereDate('scheduled_on', '<=', $today)
             ->whereHas('assignments', fn ($query) => $forMember($query)->withTestStatus('passed'))->count();
         $trainings = (clone $assigned)
@@ -88,6 +89,7 @@ class MemberTrainingController extends Controller
         $forMember = fn ($query) => $query->where('member_id', $memberId);
 
         return TrainingBatch::query()
+            ->whereNull('archived_at')
             ->whereDate('scheduled_on', '<=', today(TrainingBatch::POST_TEST_TIMEZONE)->toDateString())
             ->whereHas('approvedMaterials')
             ->whereHas('assignments', fn ($query) => $forMember($query)
@@ -149,6 +151,7 @@ class MemberTrainingController extends Controller
     public function materials(Request $request, TrainingBatch $batch): Response
     {
         $assignment = $this->assignment($request, $batch);
+        $briefing = $assignment->postTestDeadlinePassed($batch) ? null : $assignment->briefingRequirement($batch);
         if ($batch->isUpcoming()) {
             if ($request->filled('materi')) {
                 $this->ensureStarted($batch);
@@ -157,6 +160,7 @@ class MemberTrainingController extends Controller
             return Inertia::render('Materials', [
                 'batch' => $this->batchView($batch),
                 'modules' => [],
+                'briefing' => $briefing,
                 'hasTest' => false,
                 'postTestDue' => $this->postTestDueLabel($assignment, $batch),
             ]);
@@ -182,7 +186,7 @@ class MemberTrainingController extends Controller
         $locked = $this->moduleLocks($assignment, $batch);
         $modules = $batch->modules
             ->filter(fn (TrainingModule $module): bool => $batch->post_test_by_module || $materialsByModule->has($module->id))
-            ->map(function (TrainingModule $module) use ($batch, $moduleResults, $materialsByModule, $read, $locked, $materialLinks, $deadlinePassed): array {
+            ->map(function (TrainingModule $module) use ($batch, $moduleResults, $materialsByModule, $read, $locked, $materialLinks, $deadlinePassed, $briefing): array {
                 $items = $materialsByModule->get($module->id, collect());
                 $result = $moduleResults?->get($module->id);
                 $lockedBy = $locked[$module->id] ?? null;
@@ -199,7 +203,7 @@ class MemberTrainingController extends Controller
                     'lockedBy' => $lockedBy,
                     'needsReading' => $needsReading,
                     'testClosed' => $closed,
-                    'testHref' => ($closed || $lockedBy !== null ? $hasResult : ($hasTest && ! $needsReading))
+                    'testHref' => ($closed || $lockedBy !== null || $briefing ? $hasResult : ($hasTest && ! $needsReading))
                         ? $this->testUrl($batch, $module) : null,
                     'result' => $result,
                     'materials' => $lockedBy === null ? $materialLinks($items) : collect(),
@@ -223,10 +227,11 @@ class MemberTrainingController extends Controller
         return Inertia::render('Materials', [
             'batch' => $this->batchView($batch),
             'modules' => $modules,
+            'briefing' => $briefing,
             'selectedId' => $requested ?: ($firstAvailable === null ? null : $firstAvailable['materials']->first()['id']),
             'hasTest' => $hasTest,
-            'testClosed' => $deadlinePassed && ($latest?->score ?? -1) < TrainingAttempt::PASS_SCORE,
-            'testLocked' => $hasTest && ($latest?->score ?? -1) < TrainingAttempt::PASS_SCORE
+            'testClosed' => $deadlinePassed && ($latest?->score ?? -1) < $batch->pass_score,
+            'testLocked' => $briefing || $hasTest && ($latest?->score ?? -1) < $batch->pass_score
                 && $materials->contains(fn (TrainingMaterial $item): bool => ! $read->has($item->id)),
             'moduleProgress' => $moduleResults === null ? null : [
                 'passed' => $moduleResults->where('status', 'passed')->count(),
@@ -267,25 +272,28 @@ class MemberTrainingController extends Controller
 
     public function completeMaterial(Request $request, TrainingBatch $batch, int $material): RedirectResponse
     {
-        $assignment = $this->assignment($request, $batch);
-        $this->ensureStarted($batch);
-        $file = $batch->approvedMaterials()->with('publishedVersion')->findOrFail($material)->forParticipant();
-        $this->ensureModuleUnlocked($this->moduleLocks($assignment, $batch), $file->training_module_id);
-        abort_unless(Storage::disk('local')->exists($file->pdf_path), 404);
+        DB::transaction(function () use ($request, $batch, $material): void {
+            $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($batch->id);
+            $assignment = $this->assignment($request, $batch);
+            $this->ensureStarted($batch);
+            $file = $batch->approvedMaterials()->with('publishedVersion')->findOrFail($material)->forParticipant();
+            $this->ensureModuleUnlocked($this->moduleLocks($assignment, $batch), $file->training_module_id);
+            abort_unless(Storage::disk('local')->exists($file->pdf_path), 404);
 
-        $data = $request->validate(['version' => ['required', 'integer']]);
-        if ((int) $data['version'] !== $file->version) {
-            throw ValidationException::withMessages(['version' => 'Materi sudah diperbarui. Muat ulang sebelum melanjutkan.']);
-        }
+            $data = $request->validate(['version' => ['required', 'integer']]);
+            if ((int) $data['version'] !== $file->version) {
+                throw ValidationException::withMessages(['version' => 'Materi sudah diperbarui. Muat ulang sebelum melanjutkan.']);
+            }
 
-        DB::table('training_material_reads')->insertOrIgnore([
-            'training_assignment_id' => $assignment->id,
-            'training_material_id' => $file->id,
-            'version' => $file->version,
-            'completed_at' => now(),
-        ]);
+            DB::table('training_material_reads')->insertOrIgnore([
+                'training_assignment_id' => $assignment->id,
+                'training_material_id' => $file->id,
+                'version' => $file->version,
+                'completed_at' => now(),
+            ]);
+        });
 
-        return redirect()->route('member.materials', ['batch' => $batch, 'materi' => $file->id]);
+        return redirect()->route('member.materials', ['batch' => $batch, 'materi' => $material]);
     }
 
     public function test(Request $request, TrainingBatch $batch, ?TrainingModule $module = null): Response
@@ -301,12 +309,16 @@ class MemberTrainingController extends Controller
         }
         $blocked = $module !== null && isset($locks[$module->id]);
         $remaining = $blocked ? 0 : max(0, TrainingAttempt::ATTEMPT_LIMIT - $attempts->count());
-        $passed = $latest && $latest->score >= TrainingAttempt::PASS_SCORE;
+        $passed = $latest && $latest->score >= $batch->pass_score;
         $deadlinePassed = ! $passed && $assignment->postTestDeadlinePassed($batch);
-        if (! $passed && ! $deadlinePassed && $remaining > 0) {
+        $briefing = $passed || $deadlinePassed || ! $remaining ? null : $assignment->briefingRequirement($batch);
+        if (! $latest && $briefing) {
+            abort(403, 'Hadir dalam sosialisasi terlebih dahulu.');
+        }
+        if (! $briefing && ! $passed && ! $deadlinePassed && $remaining > 0) {
             $this->ensureMaterialsRead($assignment, $batch, $module);
         }
-        $questions = $passed || $deadlinePassed || $remaining === 0
+        $questions = $briefing || $passed || $deadlinePassed || $remaining === 0
             ? collect() : $this->availableQuestions($batch, $module);
         $history = $attempts->values()->map(fn (TrainingAttempt $attempt, int $index): array => [
             'number' => $module === null ? $attempt->number : $attempts->count() - $index,
@@ -330,10 +342,11 @@ class MemberTrainingController extends Controller
             'attempts' => $history,
             'latest' => $history->first(),
             'remaining' => $remaining,
+            'briefing' => $briefing,
             'passed' => (bool) $passed,
             'deadlinePassed' => $deadlinePassed,
             'postTestDue' => $this->postTestDueLabel($assignment, $batch),
-            'passScore' => TrainingAttempt::PASS_SCORE,
+            'passScore' => $batch->pass_score,
             'attemptLimit' => TrainingAttempt::ATTEMPT_LIMIT,
             'questions' => $questions->map->only('id', 'prompt', 'choices'),
             'quizRevision' => $this->quizRevision($questions),
@@ -356,7 +369,7 @@ class MemberTrainingController extends Controller
         $answers = $submission['answers'];
 
         DB::transaction(function () use ($assignment, $batch, $module, $answers, $submission): void {
-            $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($batch->id);
+            $batch = TrainingBatch::query()->whereNull('archived_at')->lockForUpdate()->findOrFail($batch->id);
             $assignment = TrainingAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
             $this->ensureTestScope($batch, $module);
             $this->ensureStarted($batch);
@@ -370,9 +383,10 @@ class MemberTrainingController extends Controller
 
             $this->ensureModuleUnlocked($this->moduleLocks($assignment, $batch), $module?->id);
             $latest = $attempts->first();
-            abort_if($attempts->count() >= TrainingAttempt::ATTEMPT_LIMIT || ($latest && $latest->score >= TrainingAttempt::PASS_SCORE),
+            abort_if($attempts->count() >= TrainingAttempt::ATTEMPT_LIMIT || ($latest && $latest->score >= $batch->pass_score),
                 409, 'Post-test ini sudah ditutup.');
 
+            abort_if($assignment->briefingRequirement($batch) !== null, 403, 'Ikuti sosialisasi sebelum mengerjakan tes.');
             if ($assignment->postTestDeadlinePassed($batch)) {
                 throw ValidationException::withMessages([
                     'answers' => 'Tenggat post-test sudah lewat. Hubungi HR jika perlu perpanjangan.',
@@ -407,10 +421,12 @@ class MemberTrainingController extends Controller
             $assignment->attempts()->create([
                 'number' => $assignment->attempts()->max('number') + 1,
                 'training_module_id' => $module?->id,
+                'pass_score' => $batch->pass_score,
                 'score' => intdiv($correct * 100, $questions->count()),
                 'answers' => $answers,
                 'question_snapshot' => $questions->map->only('id', 'prompt', 'choices', 'correct_index')->all(),
             ]);
+            TrainingFollowUp::schedule($assignment, $batch);
         });
 
         return redirect()->to($this->testUrl($batch, $module));
@@ -522,6 +538,8 @@ class MemberTrainingController extends Controller
 
     private function assignment(Request $request, TrainingBatch $batch): TrainingAssignment
     {
+        abort_if($batch->archived_at !== null, 404);
+
         return $batch->assignments()->where('member_id', $request->user()->id)->firstOrFail();
     }
 }

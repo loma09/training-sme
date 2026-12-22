@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Enums\TrainingRole;
 use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\EditTrainingBatch;
+use App\Filament\Resources\TrainingBatchResource\Pages\ListTrainingBatches;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
+use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
 use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
@@ -114,6 +116,81 @@ class TrainingBatchTest extends TestCase
 
         $this->get('/admin/batch-training')->assertOk();
         $this->get('/admin/batch-training/create')->assertForbidden();
+    }
+
+    public function test_hr_can_delete_a_draft_and_archive_a_batch_with_history(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $hr = auth()->user();
+        $sme = $this->user(TrainingRole::Sme);
+        $member = $this->user(TrainingRole::Member);
+        $draft = TrainingBatch::create(['title' => 'Draft batch', 'scheduled_on' => today()]);
+        $draft->syncAssignments([['member_id' => $member->id, 'sme_id' => $sme->id]]);
+        $batch = TrainingBatch::create(['title' => 'Batch sudah dipakai', 'scheduled_on' => today()]);
+        $assignment = $batch->assignments()->create(['member_id' => $member->id, 'sme_id' => $sme->id]);
+        $assignment->attempts()->create(['number' => 1, 'score' => 80, 'answers' => []]);
+
+        Livewire::test(ListTrainingBatches::class)
+            ->assertActionHidden(TestAction::make('deleteDraft')->table($batch))
+            ->callAction(TestAction::make('deleteDraft')->table($draft))->assertHasNoActionErrors()
+            ->callAction(TestAction::make('archive')->table($batch))->assertHasNoActionErrors();
+        $this->assertModelMissing($draft);
+        $this->assertDatabaseMissing('training_assignments', ['training_batch_id' => $draft->id]);
+        $this->assertNotNull($batch->fresh()->archived_at);
+        $this->assertSame(80, $assignment->attempts()->sole()->score);
+        $this->actingAs($member)->get(route('member.materials', $batch))->assertNotFound();
+
+        $this->actingAs($hr);
+        Livewire::test(ListTrainingBatches::class)
+            ->callAction(TestAction::make('restore')->table($batch))->assertHasNoActionErrors();
+        $this->assertNull($batch->fresh()->archived_at);
+        $this->actingAs($member)->get(route('member.materials', $batch))->assertOk();
+    }
+
+    public function test_sme_can_read_only_the_results_of_their_assigned_participants(): void
+    {
+        $this->usePanel(TrainingRole::Sme);
+        $sme = auth()->user();
+        $outsider = $this->user(TrainingRole::Sme);
+        $batch = TrainingBatch::create(['title' => 'Hasil peserta', 'scheduled_on' => today()]);
+        $own = $batch->assignments()->create(['member_id' => $this->user(TrainingRole::Member)->id, 'sme_id' => $sme->id]);
+        $other = $batch->assignments()->create(['member_id' => $this->user(TrainingRole::Member)->id, 'sme_id' => $outsider->id]);
+
+        Livewire::test(TrainingResults::class, ['record' => $batch->id])
+            ->assertCanSeeTableRecords([$own])
+            ->assertCanNotSeeTableRecords([$other])
+            ->assertActionHidden(TestAction::make('extendDeadline')->table($own));
+        $this->actingAs($this->user(TrainingRole::Sme))
+            ->get('/member/kelola/batch-training/'.$batch->id.'/hasil')->assertNotFound();
+    }
+
+    public function test_sme_can_delete_unused_content_and_preserves_published_material_and_questions_with_attempts(): void
+    {
+        $this->usePanel(TrainingRole::Sme);
+        $sme = auth()->user();
+        $batch = TrainingBatch::create(['title' => 'Konten draft', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $assignment = $batch->assignments()->create(['member_id' => $this->user(TrainingRole::Member)->id, 'sme_id' => $sme->id]);
+        $batch->smeSessions()->create(['sme_id' => $sme->id, 'number' => 1, 'scheduled_on' => today(), 'status' => SmeTrainingSession::ATTENDED]);
+        $module = $batch->modules()->create(['title' => 'Modul dipakai', 'position' => 1, 'authored_by_id' => $sme->id]);
+        $empty = $batch->modules()->create(['title' => 'Modul kosong', 'position' => 2, 'authored_by_id' => $sme->id]);
+        $pending = $batch->materials()->create(['title' => 'Materi draft', 'position' => 1, 'pdf_path' => 'draft.pdf', 'status' => TrainingMaterial::PENDING, 'submitted_by_id' => $sme->id]);
+        $approved = $batch->materials()->create(['title' => 'Materi terbit', 'position' => 2, 'pdf_path' => 'published.pdf', 'status' => TrainingMaterial::APPROVED, 'submitted_by_id' => $sme->id, 'training_module_id' => $module->id]);
+        $question = $batch->questions()->create(['prompt' => 'Soal uji', 'choices' => ['A', 'B'], 'correct_index' => 0, 'position' => 1, 'training_module_id' => $module->id, 'authored_by_id' => $sme->id]);
+
+        Livewire::test(TrainingMaterials::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('delete')->table($approved))
+            ->callAction(TestAction::make('delete')->table($pending))->assertHasNoActionErrors();
+        Livewire::test(TrainingModules::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('delete')->table($module))
+            ->callAction(TestAction::make('delete')->table($empty))->assertHasNoActionErrors();
+        $this->assertModelMissing($pending);
+        $this->assertModelMissing($empty);
+
+        $assignment->attempts()->create(['number' => 1, 'score' => 80, 'answers' => [], 'training_module_id' => $module->id]);
+        Livewire::test(TrainingQuestions::class, ['record' => $batch->id])
+            ->assertActionHidden(TestAction::make('delete')->table($question));
+        $this->assertModelExists($approved);
+        $this->assertModelExists($question);
     }
 
     public function test_removing_and_adding_a_member_preserves_the_assignment_identity(): void

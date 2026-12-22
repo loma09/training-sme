@@ -6,6 +6,7 @@ use App\Filament\Resources\TeamResource\Pages\ListTeams;
 use App\Models\Team;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -62,7 +63,7 @@ class TeamResource extends Resource
                     $team->update($data);
 
                     return $team;
-                }))]);
+                })), DeleteAction::make()->label('Hapus')->authorize('delete')]);
     }
 
     public static function getPages(): array

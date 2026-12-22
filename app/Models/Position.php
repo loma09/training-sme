@@ -20,6 +20,11 @@ class Position extends Model
         return $this->belongsTo(self::class, 'reports_to_id');
     }
 
+    public function subordinatePositions(): HasMany
+    {
+        return $this->hasMany(self::class, 'reports_to_id');
+    }
+
     public function employees(): HasMany
     {
         return $this->hasMany(User::class);

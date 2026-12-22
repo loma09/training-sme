@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TrainingRole;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,15 @@ class MemberLoginController extends Controller
 
         $guard = Auth::guard('web');
         $roles = [...TrainingRole::passwordSetupRoles(), TrainingRole::SuperAdmin];
-        if (! $guard->attempt($credentials + ['role' => array_column($roles, 'value'), 'deactivated_at' => null])) {
+        $needsCode = false;
+        if (! $guard->attemptWhen($credentials + ['role' => array_column($roles, 'value'), 'deactivated_at' => null], function (User $user) use ($request, &$needsCode): bool {
+            $needsCode = ! TwoFactorController::verify($user, $request->input('code'));
+
+            return ! $needsCode;
+        })) {
+            if ($needsCode) {
+                throw ValidationException::withMessages(['code' => $request->filled('code') ? 'Kode salah atau sudah dipakai. Masukkan kode baru.' : 'Masukkan 6 digit dari Google Authenticator.']);
+            }
             throw ValidationException::withMessages(['email' => 'Email atau kata sandi tidak sesuai.']);
         }
 
@@ -34,6 +43,11 @@ class MemberLoginController extends Controller
 
         if ($user->must_change_password) {
             return to_route('member.password.setup');
+        }
+
+        $intended = $request->session()->pull('url.intended');
+        if (is_string($intended) && str_starts_with($intended, url('/member/hadir').'/')) {
+            return redirect()->to($intended);
         }
 
         return to_route($user->role === TrainingRole::Manager ? 'member.team' : 'member.index');

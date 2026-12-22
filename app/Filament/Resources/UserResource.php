@@ -9,6 +9,7 @@ use App\Models\Position;
 use App\Models\Team;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -169,16 +170,18 @@ class UserResource extends Resource
                 TextColumn::make('whatsapp_number')->label('WhatsApp')->placeholder('—')->toggleable(),
                 TextColumn::make('account_status')->label('Status akun')
                     ->state(fn (User $record): string => ! $record->hasLoginAccount()
-                        ? 'Tanpa akun' : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif')),
+                        ? ($record->deactivated_at === null ? 'Tanpa akun' : 'Diarsipkan')
+                        : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif')),
             ])
             ->searchPlaceholder('Cari nama, NIK, atau email')
             ->filters([
                 SelectFilter::make('department')->label('Departemen')->relationship('department', 'name'),
-                SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif', 'profile' => 'Tanpa akun'])
+                SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif', 'profile' => 'Tanpa akun', 'archived' => 'Diarsipkan'])
                     ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                         '1' => $query->whereNull('deactivated_at')->whereNotNull('email'),
                         '0' => $query->whereNotNull('deactivated_at')->whereNotNull('email'),
-                        'profile' => $query->whereNull('email'),
+                        'profile' => $query->whereNull('email')->whereNull('deactivated_at'),
+                        'archived' => $query->whereNull('email')->whereNotNull('deactivated_at'),
                         default => $query,
                     }),
                 SelectFilter::make('directoryStatus')->label('Kelengkapan data')
@@ -192,23 +195,39 @@ class UserResource extends Resource
             ], layout: FiltersLayout::AboveContent)->filtersFormColumns(3)
             ->recordActions([
                 Action::make('toggleActive')
-                    ->label(fn (User $record): string => $record->deactivated_at === null ? 'Nonaktifkan' : 'Aktifkan kembali')
+                    ->label(fn (User $record): string => match (true) {
+                        $record->hasLoginAccount() => $record->deactivated_at === null ? 'Nonaktifkan' : 'Aktifkan kembali',
+                        $record->deactivated_at === null => 'Arsipkan profil',
+                        default => 'Pulihkan profil',
+                    })
                     ->color(fn (User $record): string => $record->deactivated_at === null ? 'danger' : 'success')
                     ->requiresConfirmation()
-                    ->authorize(fn (User $record): bool => Gate::allows('update', $record) && $record->getKey() !== auth()->id() && $record->hasLoginAccount())
+                    ->authorize(fn (User $record): bool => Gate::allows('update', $record) && $record->getKey() !== auth()->id())
                     ->action(function (User $record): void {
-                        Gate::authorize('update', $record);
-                        abort_if($record->getKey() === auth()->id() || ! $record->hasLoginAccount(), 403);
+                        DB::transaction(function () use ($record): void {
+                            $employee = User::query()->lockForUpdate()->findOrFail($record->getKey());
+                            Gate::authorize('update', $employee);
+                            abort_if($employee->getKey() === auth()->id(), 403);
+                            if (($employee->deactivated_at === null) !== ($record->deactivated_at === null)) {
+                                return;
+                            }
+                            $employee->deactivated_at = $employee->deactivated_at === null ? now() : null;
+                            $employee->save();
 
-                        $record->deactivated_at = $record->deactivated_at === null ? now() : null;
-                        $record->save();
-
-                        if ($record->deactivated_at !== null && config('session.driver') === 'database') {
-                            DB::table(config('session.table', 'sessions'))->where('user_id', $record->getKey())->delete();
-                        }
+                            if ($employee->deactivated_at !== null && $employee->hasLoginAccount() && config('session.driver') === 'database') {
+                                DB::table(config('session.table', 'sessions'))->where('user_id', $employee->getKey())->delete();
+                            }
+                        });
                     }),
                 EditAction::make()->label('Edit karyawan')
                     ->using(fn (User $record, array $data, Action $action): User => self::saveEmployee($data, $action, $record)),
+                DeleteAction::make()->label('Hapus profil')->authorize('delete')
+                    ->using(fn (User $record): bool => DB::transaction(function () use ($record): bool {
+                        $employee = User::query()->lockForUpdate()->findOrFail($record->id);
+                        Gate::authorize('delete', $employee);
+
+                        return (bool) $employee->delete();
+                    })),
             ]);
     }
 

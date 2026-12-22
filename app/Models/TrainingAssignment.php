@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable(['sme_id', 'member_id'])]
 class TrainingAssignment extends Model
@@ -53,9 +54,8 @@ class TrainingAssignment extends Model
                 default => 'untaken',
             };
         } else {
-            $status = TrainingAttempt::statusForScore($this->latestAttempt?->score);
+            $status = TrainingAttempt::statusForScore($this->latestAttempt?->score, $batch->pass_score);
         }
-
 
         return $status !== 'passed' && $this->postTestDeadlinePassed($batch) ? 'overdue' : $status;
     }
@@ -64,7 +64,7 @@ class TrainingAssignment extends Model
     {
         $attempts = $this->moduleAttempts->groupBy('training_module_id');
 
-        return $batch->modules->keyBy('id')->map(function (TrainingModule $module) use ($attempts): array {
+        return $batch->modules->keyBy('id')->map(function (TrainingModule $module) use ($attempts, $batch): array {
             $history = $attempts->get($module->id, collect());
             $score = $history->first()?->score;
 
@@ -72,7 +72,7 @@ class TrainingAssignment extends Model
                 'name' => $module->title,
                 'score' => $score,
                 'attempts' => $history->count(),
-                'status' => TrainingAttempt::statusForScore($score),
+                'status' => TrainingAttempt::statusForScore($score, $batch->pass_score),
             ];
         });
     }
@@ -90,7 +90,33 @@ class TrainingAssignment extends Model
 
         $latest = $this->latestAttempt;
 
-        return $latest === null || ($latest->score < TrainingAttempt::PASS_SCORE && $latest->number < TrainingAttempt::ATTEMPT_LIMIT);
+        return $latest === null || ($latest->score < $batch->pass_score && $latest->number < TrainingAttempt::ATTEMPT_LIMIT);
+    }
+
+    /** One initial attendance per batch. Each subsequent failure requires a new attendance tied to that failed submission. */
+    public function briefingRequirement(TrainingBatch $batch): ?array
+    {
+        if (! $batch->requires_attendance || $this->postTestStatus($batch) === 'passed') {
+            return null;
+        }
+        $latest = $batch->post_test_by_module ? $this->moduleAttempts->first() : $this->latestAttempt;
+        if ($latest && $latest->score >= $batch->pass_score) {
+            return null;
+        }
+        $count = $batch->post_test_by_module ? $this->moduleAttempts->where('training_module_id', $latest?->training_module_id)->count() : ($latest?->number ?? 0);
+        if ($count >= TrainingAttempt::ATTEMPT_LIMIT) {
+            return null;
+        }
+        $records = DB::table('briefing_members as m')->join('briefings as b', 'b.id', '=', 'm.briefing_id')
+            ->where('m.training_assignment_id', $this->id)->where('m.after_attempt_id', $latest?->id)->whereNull('b.cancelled_at')
+            ->orderByDesc('b.id')->get(['b.sme_id', 'b.starts_at', 'b.ends_at', 'b.location', 'm.attendance']);
+        if ($records->contains('attendance', 'present')) {
+            return null;
+        }
+        $scheduled = $records->first(fn (object $row): bool => $row->sme_id == $this->sme_id && ! $row->attendance && $row->ends_at > now(TrainingBatch::POST_TEST_TIMEZONE)->toDateTimeString());
+
+        return ['after' => $latest?->id, 'label' => $latest ? 'Sosialisasi ulang sebelum percobaan '.($count + 1) : 'Sosialisasi awal',
+            'schedule' => $scheduled ? substr($scheduled->starts_at, 0, 16).' WIB · '.$scheduled->location : null];
     }
 
     public function member(): BelongsTo
@@ -132,7 +158,7 @@ class TrainingAssignment extends Model
             $assignment
                 ->where(fn (Builder $legacy) => $legacy
                     ->whereHas('trainingBatch', fn (Builder $batch) => $batch->where('post_test_by_module', false))
-                    ->whereHas('latestAttempt', fn (Builder $attempt) => $attempt->where('score', '>=', TrainingAttempt::PASS_SCORE)))
+                    ->whereHas('latestAttempt', fn (Builder $attempt) => $attempt->whereColumn('training_attempts.score', '>=', 'training_attempts.pass_score')))
                 ->orWhereHas('trainingBatch', fn (Builder $batch) => $batch
                     ->where('post_test_by_module', true)
                     ->whereHas('modules')
@@ -140,7 +166,7 @@ class TrainingAssignment extends Model
                         TrainingAttempt::query()->selectRaw('1')
                             ->whereColumn('training_attempts.training_assignment_id', 'training_assignments.id')
                             ->whereColumn('training_attempts.training_module_id', 'training_modules.id')
-                            ->where('training_attempts.score', '>=', TrainingAttempt::PASS_SCORE)->toBase(),
+                            ->whereColumn('training_attempts.score', '>=', 'training_attempts.pass_score')->toBase(),
                     )));
         });
     }

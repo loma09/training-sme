@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\TrainingCategoryResource\Pages\ListTrainingCategories;
 use App\Models\TrainingCategory;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -37,7 +38,7 @@ class TrainingCategoryResource extends Resource
     {
         return $table->defaultSort('name')->recordTitleAttribute('name')
             ->columns([TextColumn::make('name')->label('Nama kategori')->searchable()->sortable()])
-            ->recordActions([EditAction::make()]);
+            ->recordActions([EditAction::make(), DeleteAction::make()->label('Hapus')->authorize('delete')]);
     }
 
     public static function getPages(): array

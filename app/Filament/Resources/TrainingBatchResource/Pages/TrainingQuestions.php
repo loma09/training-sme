@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
 use App\Enums\TrainingRole;
+use App\Filament\Actions\RemoveTrainingContent;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingBatch;
 use App\Models\TrainingQuestion;
@@ -99,6 +100,7 @@ class TrainingQuestions extends ManageRelatedRecords
                                 'correct' => $index === $record->correct_index,
                             ])->values()->all(),
                     ]),
+                RemoveTrainingContent::make($this->getRecord(), 'questions', 'Hapus soal'),
             ]);
     }
 

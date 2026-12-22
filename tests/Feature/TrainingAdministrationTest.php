@@ -42,7 +42,7 @@ class TrainingAdministrationTest extends TestCase
         $passed->attempts()->create(['number' => 2, 'score' => 70, 'answers' => []]);
         $failed->attempts()->create(['number' => 1, 'score' => 60, 'answers' => []]);
 
-        $this->actingAs($sme, 'web')->get("/member/kelola/batch-training/{$batch->id}/hasil")->assertForbidden();
+        $this->actingAs($sme, 'web')->get("/member/kelola/batch-training/{$batch->id}/hasil")->assertOk();
         $this->actingAs($hr, 'web')->get("/member/kelola/batch-training/{$batch->id}/hasil")->assertOk();
 
         Livewire::test(TrainingResults::class, ['record' => $batch->id])
@@ -140,6 +140,55 @@ class TrainingAdministrationTest extends TestCase
         $this->assertNull($employee->position_id);
         $this->assertTrue(Hash::check($form['password'], $employee->password));
         $this->assertSame('Nama revisi', $employee->name);
+    }
+
+    public function test_super_admin_archives_unprovisioned_profiles_and_only_unused_master_data_can_be_deleted(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        $empty = Department::create(['name' => 'Departemen kosong']);
+        $used = Department::create(['name' => 'Departemen terpakai']);
+        $profile = User::create(['name' => 'Profil dummy', 'department_id' => $used->id]);
+
+        Livewire::test(ListUsers::class)
+            ->callAction(TestAction::make('toggleActive')->table($profile))->assertHasNoActionErrors();
+        $this->assertNotNull($profile->fresh()->deactivated_at);
+        Livewire::test(ListUsers::class)
+            ->callAction(TestAction::make('toggleActive')->table($profile))->assertHasNoActionErrors();
+        $this->assertNull($profile->fresh()->deactivated_at);
+
+        Livewire::test(ListDepartments::class)
+            ->assertActionHidden(TestAction::make('delete')->table($used))
+            ->callAction(TestAction::make('delete')->table($empty))->assertHasNoActionErrors();
+        $this->assertModelMissing($empty);
+        $this->assertModelExists($used);
+
+        $account = $this->employee();
+        Livewire::test(ListUsers::class)
+            ->assertActionHidden(TestAction::make('delete')->table($account))
+            ->callAction(TestAction::make('delete')->table($profile))->assertHasNoActionErrors();
+        $this->assertModelMissing($profile);
+        $this->assertModelExists($account);
+    }
+
+    public function test_hr_can_delete_an_unused_position_from_the_department_hierarchy(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        $department = Department::create(['name' => 'Engineering']);
+        $other = Department::create(['name' => 'QMS']);
+        $lead = $department->positions()->create(['name' => 'Atasan']);
+        $unused = $department->positions()->create(['name' => 'Cadangan', 'reports_to_id' => $lead->id]);
+
+        Livewire::test(ListDepartments::class)
+            ->assertSeeHtml('aria-label="Hapus jabatan Cadangan"')
+            ->assertDontSeeHtml('aria-label="Hapus jabatan Atasan"')
+            ->assertActionHidden('deletePosition', arguments: ['department' => $other->id, 'position' => $unused->id])
+            ->callAction('deletePosition', arguments: ['department' => $department->id, 'position' => $unused->id])
+            ->assertHasNoActionErrors();
+
+        $this->assertModelMissing($unused);
+        $this->assertModelExists($lead);
     }
 
     public function test_position_hierarchy_supports_reporting_across_departments_and_rejects_cycles(): void

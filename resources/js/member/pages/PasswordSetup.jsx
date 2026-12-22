@@ -22,6 +22,7 @@ export default function PasswordSetup() {
                     </div>
                     <form className="password-form" onSubmit={submit}>
                         <PasswordFields form={form} />
+                        {form.errors.throttle && <p className="form-error" role="alert">{form.errors.throttle}</p>}
                         <button className="primary" disabled={form.processing}>
                             {form.processing ? 'Menyimpan…' : 'Simpan kata sandi'}
                         </button>

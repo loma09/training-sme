@@ -15,16 +15,23 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
-#[Fillable(['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location', 'post_test_by_module'])]
+#[Fillable(['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location', 'post_test_by_module', 'pass_score', 'requires_attendance'])]
 class TrainingBatch extends Model
 {
     public const POST_TEST_TIMEZONE = 'Asia/Jakarta';
 
-    protected $attributes = ['post_test_by_module' => false];
+    protected $attributes = ['post_test_by_module' => false, 'pass_score' => 70, 'requires_attendance' => false];
 
     protected function casts(): array
     {
-        return ['scheduled_on' => 'date', 'post_test_due_on' => 'immutable_date', 'post_test_by_module' => 'boolean'];
+        return [
+            'scheduled_on' => 'date',
+            'post_test_due_on' => 'immutable_date',
+            'post_test_by_module' => 'boolean',
+            'pass_score' => 'integer',
+            'requires_attendance' => 'boolean',
+            'archived_at' => 'datetime',
+        ];
     }
 
     public function isUpcoming(): bool
@@ -65,6 +72,21 @@ class TrainingBatch extends Model
     public function questions(): HasMany
     {
         return $this->hasMany(TrainingQuestion::class)->orderBy('position');
+    }
+
+    public function canDeleteDraft(): bool
+    {
+        return $this->archived_at === null
+            && ! DB::table('briefings')->where('training_batch_id', $this->id)->exists()
+            && ! $this->modules()->exists()
+            && ! $this->materials()->exists()
+            && ! $this->questions()->exists()
+            && ! $this->smeSessions()->where(fn ($query) => $query
+                ->where('status', '!=', SmeTrainingSession::SCHEDULED)
+                ->orWhereNotNull('recorded_at')->orWhereNotNull('previous_session_id'))->exists()
+            && ! $this->assignments()->withTrashed()->where(fn ($query) => $query
+                ->whereNotNull('deleted_at')->orWhereNotNull('post_test_extended_until')
+                ->orWhereHas('attempts')->orWhereHas('transitionRecord'))->exists();
     }
 
     public function enableModulePostTests(?int $moduleId): void

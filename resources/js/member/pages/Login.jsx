@@ -2,10 +2,11 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { Brand } from '../Shell';
 
 export default function Login() {
-    const form = useForm({ email: '', password: '' });
+    const form = useForm({ email: '', password: '', code: '' });
 
     function changeField(field, value) {
         form.setData(field, value);
+        if (field === 'email') form.clearErrors('code');
         form.clearErrors(field);
     }
 
@@ -18,7 +19,7 @@ export default function Login() {
                     <div className="login-heading">
                         <h1>Masuk ke Training SME</h1>
                     </div>
-                    <form onSubmit={(event) => { event.preventDefault(); form.post('/member/login', { onFinish: () => form.reset('password') }); }}>
+                    <form onSubmit={(event) => { event.preventDefault(); form.post('/member/login', { onError: (errors) => { if (!errors.code) form.reset('password'); form.reset('code'); } }); }}>
                         <label htmlFor="email">Alamat email</label>
                         <input
                             id="email"
@@ -49,6 +50,13 @@ export default function Login() {
                         />
                         {form.errors.password && <p id="password-error" className="form-error" role="alert">{form.errors.password}</p>}
 
+                        {form.errors.code && <>
+                            <label htmlFor="code">Kode Google Authenticator</label>
+                            <input id="code" autoFocus inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6}
+                                value={form.data.code} onChange={event => form.setData('code', event.target.value)} />
+                            <p role="alert" className="form-error">{form.errors.code}</p>
+                        </>}
+                        {form.errors.throttle && <p className="form-error" role="alert">{form.errors.throttle}</p>}
                         <button className="primary" disabled={form.processing}>
                             {form.processing ? 'Memeriksa…' : 'Masuk'}
                         </button>

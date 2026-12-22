@@ -29,7 +29,22 @@ class TrainingBatchPolicy
 
     public function update(User $user, TrainingBatch $batch): bool
     {
+        return $user->role === TrainingRole::HrAdmin && $batch->archived_at === null;
+    }
+
+    public function archive(User $user, TrainingBatch $batch): bool
+    {
         return $user->role === TrainingRole::HrAdmin;
+    }
+
+    public function delete(User $user, TrainingBatch $batch): bool
+    {
+        return $this->update($user, $batch) && $batch->canDeleteDraft();
+    }
+
+    public function viewParticipantResults(User $user, TrainingBatch $batch): bool
+    {
+        return $this->viewResults($user, $batch) || $this->isAssignedSme($user, $batch);
     }
 
     public function viewSmeAttendance(User $user, TrainingBatch $batch): bool
@@ -50,7 +65,7 @@ class TrainingBatchPolicy
 
     public function submitMaterials(User $user, TrainingBatch $batch): bool
     {
-        return $this->isAssignedSme($user, $batch)
+        return $batch->archived_at === null && $this->isAssignedSme($user, $batch)
             && $batch->smeSessions()->where('sme_id', $user->id)->where('status', SmeTrainingSession::ATTENDED)->exists();
     }
 
@@ -73,6 +88,22 @@ class TrainingBatchPolicy
         return (int) $question->training_batch_id === (int) $batch->id
             && $this->ownsContent($user, $batch, $question->authored_by_id)
             && $this->createQuestion($user, $batch, $question->trainingModule);
+    }
+
+    public function deleteContent(User $user, TrainingBatch $batch, TrainingModule|TrainingMaterial|TrainingQuestion $record): bool
+    {
+        return match (true) {
+            $record instanceof TrainingModule => $this->editModule($user, $batch, $record)
+                && ! $record->materials()->exists() && ! $record->questions()->exists()
+                && ! ($batch->post_test_by_module && $batch->assignments()->withTrashed()->whereHas('moduleAttempts')->exists()),
+            $record instanceof TrainingMaterial => $this->reviseMaterial($user, $batch, $record)
+                && $record->status === TrainingMaterial::PENDING
+                && ! $record->versions()->exists()
+                && ! $record->reads()->exists(),
+            default => $this->editQuestion($user, $batch, $record)
+                && ! $batch->assignments()->withTrashed()->whereHas('attempts',
+                    fn ($query) => $query->where('training_module_id', $record->training_module_id))->exists(),
+        };
     }
 
     private function ownsContent(User $user, TrainingBatch $batch, ?int $authorId): bool
@@ -105,7 +136,7 @@ class TrainingBatchPolicy
 
     public function reviewMaterial(User $user, TrainingBatch $batch, TrainingMaterial $material): bool
     {
-        return $user->role === TrainingRole::HrAdmin
+        return $this->update($user, $batch)
             && $material->training_batch_id === $batch->id
             && $material->status === TrainingMaterial::PENDING;
     }

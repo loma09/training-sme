@@ -26,6 +26,11 @@ class MemberPasswordSetupController extends Controller
     {
         $member = $request->user();
         if (! $member->must_change_password) {
+            $intended = $request->session()->pull('url.intended');
+            if (is_string($intended) && str_starts_with($intended, url('/member/hadir').'/')) {
+                return redirect()->to($intended);
+            }
+
             return to_route('member.index');
         }
 
@@ -63,6 +68,11 @@ class MemberPasswordSetupController extends Controller
 
         Auth::guard('web')->setUser($updated);
         $request->session()->regenerate(true);
+
+        $intended = $request->session()->pull('url.intended');
+        if (is_string($intended) && str_starts_with($intended, url('/member/hadir').'/')) {
+            return redirect()->to($intended);
+        }
 
         return to_route('member.index');
     }

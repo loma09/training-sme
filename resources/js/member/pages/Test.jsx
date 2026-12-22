@@ -6,7 +6,7 @@ export default function Test(props) {
     return <PostTest key={props.batch.testHref + ':' + props.attemptToken} {...props} />;
 }
 
-function PostTest({ batch, moduleTitle, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue, attemptToken, nextModule }) {
+function PostTest({ batch, moduleTitle, attempts, latest, remaining, passed, passScore, attemptLimit, questions, quizRevision, deadlinePassed, postTestDue, attemptToken, nextModule, briefing }) {
     const draftKey = attemptToken && 'training-quiz:' + attemptToken + ':' + quizRevision;
     const [draft] = useState(() => {
         try { return draftKey ? JSON.parse(sessionStorage.getItem(draftKey)) : null; }
@@ -92,14 +92,14 @@ function PostTest({ batch, moduleTitle, attempts, latest, remaining, passed, pas
                                 <div>
                                     <strong>{passed ? 'Lulus' : remaining ? 'Belum lulus' : 'Perlu tindak lanjut'}</strong>
                                     {!deadlinePassed && (
-                                        <p>{passed ? 'Post-test selesai.' : remaining ? 'Kamu bisa langsung mengerjakan ulang.' : 'Jatah tes ulang habis. Hubungi HR.'}</p>
+                                        <p>{passed ? 'Post-test selesai.' : briefing ? briefing.label + '. ' + (briefing.schedule || 'Hubungi SME untuk jadwal sesi.') : remaining ? 'Kamu bisa langsung mengerjakan ulang.' : 'Jatah tes ulang habis. Hubungi HR.'}</p>
                                     )}
                                 </div>
                                 <div className="score" aria-label={'Nilai ' + latest.score + ' dari 100'}>
                                     {latest.score}<small>/100</small>
                                 </div>
                             </section>
-                            {remaining > 0 && !passed && !deadlinePassed && (
+                            {!briefing && remaining > 0 && !passed && !deadlinePassed && (
                                 <button type="button" className="primary" onClick={() => setRetry(true)}>Kerjakan ulang</button>
                             )}
                             {passed && nextModule && (

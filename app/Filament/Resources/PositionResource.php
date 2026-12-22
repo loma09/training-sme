@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\PositionResource\Pages\ListPositions;
 use App\Models\Position;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -65,6 +66,7 @@ class PositionResource extends Resource
             ->recordActions([
                 EditAction::make()->label('Ubah')
                     ->using(fn (Position $record, array $data, Action $action): Position => self::savePosition($data, $action, $record)),
+                DeleteAction::make()->label('Hapus')->authorize('delete'),
             ]);
     }
 

@@ -2,14 +2,18 @@
 
 use App\Enums\TrainingRole;
 use App\Filament\Pages\TrainingBackups;
+use App\Http\Controllers\ComplianceController;
 use App\Http\Controllers\EmployeeImportTemplateController;
 use App\Http\Controllers\MemberLoginController;
 use App\Http\Controllers\MemberPasswordResetController;
 use App\Http\Controllers\MemberPasswordSetupController;
 use App\Http\Controllers\MemberTrainingController;
+use App\Http\Controllers\PushController;
 use App\Http\Controllers\SmeAttendanceExportController;
+use App\Http\Controllers\SocializationController;
 use App\Http\Controllers\TrainingMaterialPreviewController;
 use App\Http\Controllers\TrainingTransitionTemplateController;
+use App\Http\Controllers\TwoFactorController;
 use App\Http\Middleware\EnsureActiveTrainingAccount;
 use App\Http\Middleware\EnsureMember;
 use App\Http\Middleware\MemberInertia;
@@ -50,6 +54,18 @@ Route::prefix('member')->name('member.recovery.')->middleware(MemberInertia::cla
 });
 
 Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureActiveTrainingAccount::class])->group(function (): void {
+    Route::get('/keamanan', [TwoFactorController::class, 'show'])->name('two-factor');
+    Route::post('/keamanan', [TwoFactorController::class, 'save'])->middleware('throttle:6,1,otp:')->name('two-factor.save');
+    Route::get('/kepatuhan', [ComplianceController::class, 'index'])->name('compliance');
+    Route::get('/kepatuhan/{format}', [ComplianceController::class, 'export'])->whereIn('format', ['xlsx', 'pdf'])->name('compliance.export');
+    Route::post('/evaluasi/{review}', [ComplianceController::class, 'complete'])->whereNumber('review')->name('review');
+    Route::get('/sosialisasi/{batch}', [SocializationController::class, 'index'])->name('briefings');
+    Route::post('/sosialisasi/{batch}', [SocializationController::class, 'schedule'])->name('schedule');
+    Route::post('/sosialisasi/{batch}/{session}', [SocializationController::class, 'update'])->whereNumber('session')->name('attendance');
+    Route::match(['get', 'post'], '/hadir/{session}', [SocializationController::class, 'checkIn'])->whereNumber('session')->name('check-in');
+    Route::get('/notifikasi', [PushController::class, 'show'])->name('push');
+    Route::post('/notifikasi', [PushController::class, 'save'])->middleware('throttle:12,1,push:')->name('push.save');
+
     Route::get('/tim', function (Request $request) {
         abort_unless($request->user()->role === TrainingRole::Manager, 403);
 

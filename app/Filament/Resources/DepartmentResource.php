@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Models\Department;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -38,7 +39,8 @@ class DepartmentResource extends Resource
     {
         return $table->defaultSort('name')->recordTitleAttribute('name')
             ->modifyQueryUsing(fn ($query) => $query->with([
-                'positions' => fn ($positions) => $positions->with('reportsTo.department')->withCount('employees')->orderBy('id'),
+                'positions' => fn ($positions) => $positions
+                    ->with('reportsTo.department')->withCount('employees')->withExists('subordinatePositions')->orderBy('id'),
             ]))
             ->columns([
                 ViewColumn::make('name')->label('Nama departemen')->searchable()->sortable()
@@ -51,6 +53,7 @@ class DepartmentResource extends Resource
                 Action::make('addPosition')->label('Tambah jabatan')
                     ->url(fn (Department $record): string => PositionResource::getUrl(parameters: ['departemen' => $record->id, 'action' => 'create'])),
                 EditAction::make()->label('Ganti nama'),
+                DeleteAction::make()->label('Hapus departemen')->authorize('delete'),
             ]);
     }
 

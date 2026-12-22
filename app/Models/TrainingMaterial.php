@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -54,6 +55,11 @@ class TrainingMaterial extends Model
         $file->fill($this->publishedVersion->only('title', 'version', 'pdf_path', 'source_path'));
 
         return $file;
+    }
+
+    public function reads(): BelongsToMany
+    {
+        return $this->belongsToMany(TrainingAssignment::class, 'training_material_reads')->withTrashed();
     }
 
     public function submitter(): BelongsTo

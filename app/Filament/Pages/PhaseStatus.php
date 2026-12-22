@@ -28,7 +28,7 @@ class PhaseStatus extends Page
         return [
             [
                 'phase' => 'Fase 1 — Fondasi & Alur SME',
-                'target' => 'Aktif sekarang (Target go-live: 25 Januari 2027)',
+                'target' => 'Kelola Training',
                 'status' => 'Tersedia',
                 'badge' => 'success',
                 'items' => [
@@ -43,9 +43,9 @@ class PhaseStatus extends Page
             ],
             [
                 'phase' => 'Fase 2 — Sosialisasi & Remedial',
-                'target' => 'Dijadwalkan akhir Februari 2027',
-                'status' => 'Terjadwal',
-                'badge' => 'warning',
+                'target' => 'Batch training → Sosialisasi peserta',
+                'status' => 'Tersedia',
+                'badge' => 'success',
                 'items' => [
                     'Penjadwalan sesi sosialisasi oleh SME dan pencatatan absensi member (termasuk QR check-in)',
                     'Alur remedial dan sosialisasi ulang berantai dengan batas percobaan',
@@ -55,9 +55,9 @@ class PhaseStatus extends Page
             ],
             [
                 'phase' => 'Fase 3 — Evaluasi 3 Bulan & Laporan Lengkap',
-                'target' => 'Dijadwalkan akhir Maret 2027',
-                'status' => 'Terjadwal',
-                'badge' => 'gray',
+                'target' => 'Kepatuhan & evaluasi → Bulan 1–3',
+                'status' => 'Tersedia',
+                'badge' => 'success',
                 'items' => [
                     'Pembuatan otomatis tugas evaluasi perilaku Bulan 1, 2, dan 3 setelah member lulus post-test',
                     'Pengingat terjadwal, penandaan status Overdue, dan status Completed otomatis',

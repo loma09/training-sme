@@ -33,6 +33,7 @@ export default function PasswordRecovery({ mode, email = '', token = '' }) {
                                     value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} />
                             </div>
                             {resetting && <PasswordFields form={form} />}
+                            {form.errors.throttle && <p className="form-error" role="alert">{form.errors.throttle}</p>}
                             {(form.errors.email || form.errors.token) && (
                                 <p className="form-error" role="alert">{form.errors.email || form.errors.token}</p>
                             )}

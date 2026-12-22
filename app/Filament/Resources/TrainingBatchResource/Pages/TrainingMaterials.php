@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
 use App\Enums\TrainingRole;
+use App\Filament\Actions\RemoveTrainingContent;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
@@ -121,6 +122,7 @@ class TrainingMaterials extends ManageRelatedRecords
                     ->fillForm(fn (TrainingMaterial $record): array => $record->only(['title', 'training_module_id'])),
                 $this->reviewAction('approveMaterial', 'Setujui', TrainingMaterial::APPROVED),
                 $this->reviewAction('rejectMaterial', 'Tolak', TrainingMaterial::REJECTED),
+                RemoveTrainingContent::make($this->getRecord(), 'materials', 'Hapus materi'),
             ]);
     }
 

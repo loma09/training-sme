@@ -11,6 +11,7 @@ services:
       APP_KEY: "${DOCKER_APP_KEY:?Isi DOCKER_APP_KEY di file .env.docker}"
       APP_URL: "${DOCKER_APP_URL:-http://127.0.0.1:8018}"
       APP_LOCALE: id
+      TRAINING_PASS_SCORE: "${DOCKER_TRAINING_PASS_SCORE:-70}"
       LOG_CHANNEL: stderr
       DB_CONNECTION: mariadb
       DB_HOST: db

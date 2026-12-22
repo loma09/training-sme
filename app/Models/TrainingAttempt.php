@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['number', 'score', 'answers', 'training_module_id', 'question_snapshot'])]
+#[Fillable(['number', 'score', 'answers', 'pass_score', 'training_module_id', 'question_snapshot'])]
 #[Hidden(['question_snapshot'])]
 class TrainingAttempt extends Model
 {
@@ -14,11 +14,11 @@ class TrainingAttempt extends Model
 
     public const ATTEMPT_LIMIT = 3;
 
-    public static function statusForScore(?int $score): string
+    public static function statusForScore(?int $score, int $threshold = self::PASS_SCORE): string
     {
         return match (true) {
             $score === null => 'untaken',
-            $score >= self::PASS_SCORE => 'passed',
+            $score >= $threshold => 'passed',
             default => 'failed',
         };
     }

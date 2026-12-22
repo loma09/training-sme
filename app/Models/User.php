@@ -15,7 +15,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
 
 #[Fillable(['name', 'email', 'password', 'employee_number', 'department_id', 'team_id', 'manager_id', 'position_id', 'whatsapp_number'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_counter'])]
 class User extends Authenticatable implements FilamentUser
 {
     /** @use HasFactory<UserFactory> */
@@ -72,6 +72,7 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'password' => 'hashed',
+            'two_factor_secret' => 'encrypted',
             'must_change_password' => 'boolean',
             'role' => TrainingRole::class,
         ];

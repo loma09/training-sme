@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
+use App\Enums\TrainingRole;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingAssignment;
 use App\Models\TrainingBatch;
@@ -38,7 +39,7 @@ class TrainingResults extends ManageRelatedRecords
     {
         $batch = $parameters['record'] ?? null;
 
-        return $batch instanceof TrainingBatch && Gate::allows('viewResults', $batch);
+        return $batch instanceof TrainingBatch && Gate::allows('viewParticipantResults', $batch);
     }
 
     public function getTitle(): string
@@ -50,6 +51,7 @@ class TrainingResults extends ManageRelatedRecords
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->when(auth()->user()->role === TrainingRole::Sme, fn (Builder $query): Builder => $query->where('sme_id', auth()->id()))
                 ->with(['member', 'sme', 'latestAttempt', 'moduleAttempts'])->withCount('attempts'))
             ->defaultSort('member_id')
             ->emptyStateHeading('Belum ada peserta')
@@ -98,13 +100,14 @@ class TrainingResults extends ManageRelatedRecords
     {
         return Action::make('savedQuestions')
             ->label('Versi soal')
-            ->authorize(fn (): bool => Gate::allows('viewQuestions', $this->getRecord()))
+            ->authorize(fn (): bool => Gate::allows('viewResults', $this->getRecord()) && Gate::allows('viewQuestions', $this->getRecord()))
             ->visible(fn (TrainingAssignment $record): bool => $record->attempts_count > 0)
             ->modalHeading('Soal dan jawaban saat tes dikirim')
             ->modalSubmitAction(false)
             ->schema([
                 TextEntry::make('attempts')->hiddenLabel()->listWithLineBreaks()
                     ->state(function (TrainingAssignment $record): array {
+                        Gate::authorize('viewResults', $this->getRecord());
                         Gate::authorize('viewQuestions', $this->getRecord());
                         $modules = $this->getRecord()->modules->keyBy('id');
 
@@ -146,6 +149,7 @@ class TrainingResults extends ManageRelatedRecords
 
                 DB::transaction(function () use ($data, $record): void {
                     $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($this->getRecord()->id);
+                    Gate::authorize('update', $batch);
                     $assignment = $batch->assignments()->lockForUpdate()->findOrFail($record->id);
                     $currentDate = $assignment->postTestDueOn($batch);
                     if (! $assignment->canExtendPostTest($batch)) {

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\TrainingBatchResource\Pages;
 
+use App\Filament\Actions\RemoveTrainingContent;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingBatch;
 use App\Models\TrainingModule;
@@ -77,6 +78,7 @@ class TrainingModules extends ManageRelatedRecords
             ->recordActions([
                 $this->moduleAction('editModule', 'Edit modul')
                     ->fillForm(fn (TrainingModule $record): array => $record->only(['title', 'position'])),
+                RemoveTrainingContent::make($this->getRecord(), 'modules', 'Hapus modul'),
             ]);
     }
 

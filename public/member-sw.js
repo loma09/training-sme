@@ -1,3 +1,15 @@
+self.addEventListener('push', event => {
+    const title = event.data?.json()?.title || 'Training SME';
+    event.waitUntil(self.registration.showNotification(title, {
+        body: 'Buka portal untuk melihat detail.', icon: '/favicon.ico',
+    }));
+});
+
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    event.waitUntil(self.clients.openWindow('/member/kepatuhan'));
+});
+
 self.addEventListener('install', (event) => {
     event.waitUntil(self.skipWaiting());
 });

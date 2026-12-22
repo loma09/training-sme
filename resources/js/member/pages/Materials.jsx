@@ -4,7 +4,7 @@ import Shell, { CourseTabs } from '../Shell';
 
 const PdfReader = lazy(() => import('../PdfReader'));
 
-export default function Materials({ batch, modules, selectedId, hasTest, latestAttempt, postTestDue, moduleProgress, testLocked, testClosed }) {
+export default function Materials({ batch, modules, selectedId, hasTest, latestAttempt, postTestDue, moduleProgress, testLocked, testClosed, briefing }) {
     const activeModule = modules.find((module) => module.materials.some((item) => item.id === selectedId));
     const selected = activeModule?.materials.find((item) => item.id === selectedId);
 
@@ -19,6 +19,10 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
             <header className="course-heading">
                 <h1>{batch.title}</h1>
             </header>
+            {briefing && <section className="schedule-notice">
+                <strong>{briefing.label}</strong>
+                <p>{briefing.schedule || 'Hubungi SME untuk jadwal sesi.'} Kehadiran diperlukan untuk membuka post-test.</p>
+            </section>}
             {batch.upcoming ? (
                 <section className="schedule-notice" aria-label="Jadwal training">
                     <strong>Terjadwal</strong>
@@ -114,7 +118,7 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
                                                 </div>
                                             )}
                                             {!module.lockedBy && module.result && !module.testHref && (
-                                                <p className="outline-deadline">{module.testClosed ? 'Tes ditutup. Hubungi HR jika perlu perpanjangan.' : module.needsReading ? 'Selesaikan semua materi untuk membuka post-test.' :
+                                                <p className="outline-deadline">{module.testClosed ? 'Tes ditutup. Hubungi HR jika perlu perpanjangan.' : briefing ? 'Menunggu kehadiran sosialisasi.' : module.needsReading ? 'Selesaikan semua materi untuk membuka post-test.' :
                                                     module.materials.length === 0 ? 'Materi belum tersedia.' : 'Post-test modul belum tersedia.'}</p>
                                             )}
                                         </details>
@@ -122,7 +126,7 @@ export default function Materials({ batch, modules, selectedId, hasTest, latestA
                                 </div>
                                 {hasTest && (
                                     <div className="outline-test-wrap">
-                                        {testClosed && !latestAttempt ? <p className="outline-deadline">Tes ditutup.</p> : (testLocked && !latestAttempt) ? <p className="outline-deadline">Selesaikan semua materi untuk membuka post-test akhir.</p> : (
+                                        {testClosed && !latestAttempt ? <p className="outline-deadline">Tes ditutup.</p> : (testLocked && !latestAttempt) ? <p className="outline-deadline">{briefing ? 'Menunggu kehadiran sosialisasi.' : 'Selesaikan semua materi untuk membuka post-test akhir.'}</p> : (
                                             <Link href={batch.testHref} className="outline-test">
                                                 {latestAttempt ? 'Lihat hasil post-test' : 'Mulai post-test akhir'}
                                             </Link>

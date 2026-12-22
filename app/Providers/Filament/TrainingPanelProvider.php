@@ -2,11 +2,13 @@
 
 namespace App\Providers\Filament;
 
+use App\Enums\TrainingRole;
 use App\Http\Middleware\EnsureActiveTrainingAccount;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -45,6 +47,11 @@ abstract class TrainingPanelProvider extends PanelProvider
                 PanelsRenderHook::HEAD_END,
                 fn (): View => view('filament.theme-polish'),
             )
+            ->navigationItems([
+                NavigationItem::make('Kepatuhan & evaluasi')->url(fn (): string => route('member.compliance'))->icon('heroicon-o-chart-bar')->sort(20),
+                NavigationItem::make('Keamanan akun')->url(fn (): string => route('member.two-factor'))->icon('heroicon-o-lock-closed')->sort(21)
+                    ->visible(fn (): bool => in_array(auth()->user()?->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin], true)),
+            ])
             ->authGuard('web')
             ->login(fn () => redirect()->route('login'))
             ->middleware([
