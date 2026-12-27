@@ -16,17 +16,17 @@ use PragmaRX\Google2FAQRCode\QRCode\Chillerlan;
 
 class TwoFactorController extends Controller
 {
-    private function admin(Request $request): User
+    private function account(Request $request): User
     {
         $user = $request->user();
-        abort_unless(in_array($user->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin], true), 403);
+        abort_unless(in_array($user->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin, TrainingRole::Sme], true), 403);
 
         return $user;
     }
 
     public function show(Request $request, Google2FA $otp): Response
     {
-        $user = $this->admin($request);
+        $user = $this->account($request);
         $qr = null;
         if (! $user->two_factor_secret) {
             $pending = $request->session()->remember('pending_otp.'.$user->id, fn () => encrypt($otp->generateSecretKey()));
@@ -40,7 +40,7 @@ class TwoFactorController extends Controller
 
     public function save(Request $request, Google2FA $otp): RedirectResponse
     {
-        $user = $this->admin($request);
+        $user = $this->account($request);
         $data = $request->validate(['password' => ['required', 'current_password:web'], 'code' => ['required', 'digits:6'], 'enable' => ['required', 'boolean']], ['password.current_password' => 'Kata sandi tidak sesuai.', 'code.digits' => 'Masukkan 6 digit kode.']);
         DB::transaction(function () use ($user, $otp, $data, $request): void {
             $admin = User::lockForUpdate()->findOrFail($user->id);
@@ -59,7 +59,7 @@ class TwoFactorController extends Controller
         $request->session()->regenerate(true);
         Inertia::clearHistory();
 
-        return to_route('member.two-factor');
+        return to_route($user->role === TrainingRole::SuperAdmin ? 'filament.admin.portal.two-factor' : 'filament.workspace.portal.two-factor');
     }
 
     public static function verify(User $user, mixed $code): bool

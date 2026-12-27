@@ -76,6 +76,17 @@ class TrainingModules extends ManageRelatedRecords
                     ->url(fn (): string => TrainingBatchResource::getUrl('questions', ['record' => $this->getRecord()])),
             ])
             ->recordActions([
+                Action::make('uploadHere')->label('Unggah materi')
+                    ->visible(fn (TrainingModule $record) => Gate::allows('editModule', [$this->getRecord(), $record]))
+                    ->url(fn (TrainingModule $record) => $this->getResourceUrl('materials', [
+                        'tableAction' => 'addMaterial', 'tableActionArguments' => ['module' => $record->id],
+                    ])),
+                Action::make('questionHere')->label('Tambah soal')
+                    ->visible(fn (TrainingModule $record) => $this->getRecord()->post_test_by_module
+                        && Gate::allows('editModule', [$this->getRecord(), $record]))
+                    ->url(fn (TrainingModule $record) => $this->getResourceUrl('questions', [
+                        'tableAction' => 'addQuestion', 'tableActionArguments' => ['module' => $record->id],
+                    ])),
                 $this->moduleAction('editModule', 'Edit modul')
                     ->fillForm(fn (TrainingModule $record): array => $record->only(['title', 'position'])),
                 RemoveTrainingContent::make($this->getRecord(), 'modules', 'Hapus modul'),

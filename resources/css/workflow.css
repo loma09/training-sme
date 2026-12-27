@@ -1,87 +1,167 @@
-.workflow-links, .workflow .fields, .workflow .ledger-line {
+.workflow .fields, .workflow .ledger-line {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: .75rem 1rem;
 }
-.workflow-links {
-    margin-bottom: 1.6rem;
-    gap: .7rem 1.25rem;
-    font-size: .9rem;
+.portal-panel { min-width: 0; padding-block: 2rem; }
+.panel-workflow { background: transparent; }
+.panel-workflow :is(h1, h2, h3) { font-weight: 700; }
+.panel-workflow .fields > label { max-width: 100%; }
+.dark .panel-workflow {
+    --ink: #f1f5f9;
+    --sub: #cbd5e1;
+    --muted: #a5b4c7;
+    --bg: #0b1526;
+    --white: #172338;
+    --line: #31445c;
+    --line-strong: #506884;
+    --tint: #193959;
+    --blue: #8dccff;
+    --navy: #b7dfff;
+    color-scheme: dark;
 }
-.workflow-links a, .workflow .fields a {
+.workflow .fields a.export-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    padding: .4rem .85rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--white);
     color: var(--blue);
+    font-size: .86rem;
     font-weight: 650;
-    text-underline-offset: .3em;
+    text-decoration: none;
+    transition: background .18s ease, border-color .18s ease, color .18s ease;
 }
-.workflow-links a:not(:hover, [aria-current]) { text-decoration: none; }
-.workflow-links a[aria-current] { color: var(--ink); text-decoration-thickness: 2px; }
+.workflow .fields a.export-btn:hover {
+    background: var(--tint);
+    border-color: var(--blue);
+}
 .workflow { overflow-wrap: anywhere; }
-.workflow h1 { font-size: clamp(1.65rem, 4vw, 2.3rem); letter-spacing: -.035em; }
-.workflow h2 { font-size: 1.2rem; }
-.workflow h3 { font-size: 1rem; margin: 0; }
-.workflow p, .workflow figcaption { color: var(--sub); font-size: .94rem; }
-.workflow p.form-error, .workflow [data-status="Terlambat"] { color: var(--danger-ink); }
-.workflow [data-status="Selesai"] { color: var(--success-ink); }
-.workflow [data-status="Perlu penilaian"] { color: var(--warn-ink); }
+.workflow h1 { font-size: clamp(1.65rem, 3.5vw, 2.15rem); letter-spacing: -.035em; color: var(--ink); }
+.workflow .workflow-subtitle { margin-top: .25rem; font-size: .98rem; color: var(--sub); }
+.workflow h2 { font-size: 1.12rem; letter-spacing: -.02em; color: var(--ink); }
+.workflow h3 { font-size: .96rem; margin: 0; color: var(--ink); }
+.workflow p, .workflow figcaption { color: var(--sub); font-size: .92rem; }
+.workflow .recovery-hint {
+    margin-top: 1rem;
+    padding-top: .85rem;
+    border-top: 1px solid var(--line);
+    font-size: .84rem;
+    color: var(--muted);
+}
+.workflow .recovery-hint code {
+    font-size: .82rem;
+    background: var(--bg);
+    padding: .1rem .35rem;
+    border-radius: 5px;
+    color: var(--ink);
+}
+.workflow p.form-error { color: var(--danger-ink); }
+.workflow [data-status] {
+    display: inline-flex;
+    align-items: center;
+    padding: .18rem .65rem;
+    border-radius: 999px;
+    font-size: .8rem;
+    font-weight: 650;
+    background: var(--tint);
+    color: var(--blue);
+}
+.workflow [data-status="Terlambat"] { background: var(--danger-bg); color: var(--danger-ink); }
+.workflow [data-status="Perlu pembinaan"] { background: var(--warn-bg); color: var(--warn-ink); }
+.workflow [data-status="Perlu penilaian"] { background: var(--warn-bg); color: var(--warn-ink); }
+.workflow [data-status="Selesai"] { background: var(--success-bg); color: var(--success-ink); }
+.workflow [data-status^="Menunggu bulan"] { background: var(--bg); color: var(--sub); }
 .workflow .ledger {
     margin-block: 1rem;
     background: var(--white);
-    padding: clamp(1rem, 2vw, 1.5rem);
-    border: 1px solid var(--line-strong);
+    padding: clamp(1.1rem, 2.2vw, 1.5rem);
+    border: 1px solid var(--line);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
 }
-.workflow .ledger > * + *, .workflow form > button { margin-top: .7rem; }
-.workflow summary { cursor: pointer; color: var(--blue); }
-.workflow summary span { margin-left: .6rem; font-size: .9rem; font-weight: 600; }
+.workflow .ledger > * + *, .workflow form > button { margin-top: .75rem; }
+.workflow summary {
+    cursor: pointer;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    flex-wrap: wrap;
+}
+.workflow summary strong { font-size: 1rem; color: var(--ink); }
+.workflow summary span { font-size: .8rem; font-weight: 650; }
 .workflow .ledger-line { justify-content: space-between; padding: .7rem 0; }
 .workflow .ledger-line + .ledger-line { border-top: 1px solid var(--line); }
-.workflow .fields { align-items: end; margin-block: .8rem; }
+.workflow .fields { align-items: end; margin-block: .85rem; }
 .workflow .fields > * { min-width: 0; margin-top: 0; }
-.workflow label { display: block; font-size: .9rem; font-weight: 600; max-width: 100%; }
+.workflow label { display: block; font-size: .88rem; font-weight: 600; color: var(--ink); max-width: 100%; }
 .workflow :is(input:not([type=checkbox]), select, textarea) {
     width: 100%;
     min-height: 44px;
     display: block;
     font: inherit;
     font-weight: 400;
-    margin-top: .25rem;
-    padding: .6rem;
+    margin-top: .3rem;
+    padding: .6rem .75rem;
     border: 1px solid var(--line-strong);
-    border-radius: .55rem;
-    background: white;
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    transition: border-color .18s ease, box-shadow .18s ease;
 }
-.workflow .choices { max-height: 16rem; overflow: auto; }
-.workflow .choices label { padding-block: .5rem; cursor: pointer; }
+.workflow :is(input:not([type=checkbox]), select, textarea):focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(0, 87, 155, 0.12);
+}
+.workflow .choices {
+    max-height: 16rem;
+    overflow: auto;
+    padding: .25rem .5rem;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+.workflow .choices label { padding-block: .5rem; cursor: pointer; font-weight: 500; }
 .workflow input[type=checkbox] { accent-color: var(--blue); margin-right: .6rem; }
 .workflow button {
     min-height: 44px;
     border-radius: var(--radius-sm);
     background: var(--blue);
-    color: white;
-    padding: .55rem 1rem;
+    color: var(--white);
+    padding: .55rem 1.05rem;
     border: 1px solid var(--blue);
-    font-size: .9rem;
+    font-size: .88rem;
     font-weight: 650;
+    transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
 .workflow button[aria-pressed=true] { opacity: 1; }
-.workflow button.secondary { color: var(--blue); background: white; border-color: var(--line-strong); }
-.workflow button:hover:not(:disabled) { color: white; background: var(--navy); }
+.workflow button.secondary { color: var(--blue); background: var(--white); border-color: var(--line-strong); }
+.workflow button.secondary:hover:not(:disabled) { background: var(--tint); color: var(--blue); border-color: var(--blue); }
+.workflow button:hover:not(:disabled) { color: var(--white); background: var(--navy); border-color: var(--navy); }
 .workflow .review-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr));
-    gap: 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+    gap: 1.25rem;
     padding-block: 1rem;
     border-top: 1px solid var(--line);
 }
+.workflow .review-month {
+    padding: .95rem 1rem;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+.workflow .review-month > * + * { margin-top: .45rem; }
 .workflow .review-month label { margin-top: .75rem; }
-.workflow .review-month strong { color: var(--blue); font-size: .95rem; }
 .workflow figure { text-align: center; margin: 0; }
-.workflow .check-qr { display: block; width: min(100%, 18rem); margin: 1rem auto; }
-.workflow figure .check-qr { width: min(100%, 28rem); }
+.workflow .check-qr { display: block; width: min(100%, 18rem); margin: 1rem auto; border-radius: var(--radius-sm); border: 1px solid var(--line); padding: .5rem; background: var(--white); }
+.workflow figure .check-qr { width: min(100%, 26rem); }
 @media(max-width: 600px) {
     .workflow .fields label { width: 100%; }
     .workflow .fields > button:only-of-type { width: 100%; }
-    .workflow summary span { display: block; margin-left: 1rem; }
-    .workflow-links { gap: .5rem .85rem; }
 }

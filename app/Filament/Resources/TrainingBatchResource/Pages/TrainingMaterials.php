@@ -129,6 +129,7 @@ class TrainingMaterials extends ManageRelatedRecords
     private function moduleSelect(): Select
     {
         return Select::make('training_module_id')
+            ->default(fn () => $this->defaultTableAction === 'addMaterial' ? $this->defaultTableActionArguments['module'] ?? null : null)
             ->disabled(fn (?TrainingMaterial $record): bool => $record !== null
                 && ($record->status === TrainingMaterial::APPROVED || $record->publishedVersion()->exists()))
             ->helperText('Modul materi yang sudah terbit tetap sama saat materi direvisi.')

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\DepartmentResource\Pages;
 
+use App\Filament\Actions\ManageEmployees;
 use App\Filament\Resources\DepartmentResource;
 use App\Filament\Resources\PositionResource;
 use App\Models\Position;
@@ -19,6 +20,17 @@ class ListDepartments extends ListRecords
     public function getSubheading(): ?string
     {
         return 'Klik nama departemen untuk melihat hierarki. Aksi hapus tersedia untuk departemen dan jabatan yang belum digunakan.';
+    }
+
+    public function positionEmployeesAction(): Action
+    {
+        return ManageEmployees::make('positionEmployees')
+            ->model(Position::class)
+            ->record(fn (array $arguments): ?Position => Position::query()
+                ->where('department_id', $arguments['department'] ?? null)
+                ->find($arguments['position'] ?? null))
+            ->hidden(fn (?Position $record): bool => $record === null)
+            ->authorize(fn (?Position $record): bool => $record && Gate::allows('update', $record));
     }
 
     public function deletePositionAction(): DeleteAction

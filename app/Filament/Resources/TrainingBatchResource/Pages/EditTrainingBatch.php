@@ -16,6 +16,11 @@ class EditTrainingBatch extends EditRecord
 {
     protected static string $resource = TrainingBatchResource::class;
 
+    protected function getRedirectUrl(): string
+    {
+        return TrainingBatchResource::getUrl('view', ['record' => $this->getRecord()]);
+    }
+
     protected function getHeaderActions(): array
     {
         return [

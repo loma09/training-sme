@@ -229,6 +229,7 @@ class TrainingQuestions extends ManageRelatedRecords
     private function moduleSelect(): Select
     {
         return Select::make('training_module_id')->label('Modul')
+            ->default(fn () => $this->defaultTableAction === 'addQuestion' ? $this->defaultTableActionArguments['module'] ?? null : null)
             ->visible(fn (): bool => $this->getRecord()->post_test_by_module)
             ->disabled(fn (?TrainingQuestion $record): bool => $record !== null)
             ->required(fn (): bool => $this->getRecord()->post_test_by_module)

@@ -37,10 +37,15 @@ class SocializationController extends Controller
         Gate::authorize('viewSmeAttendance', $batch);
         abort_unless($batch->requires_attendance && ! $batch->archived_at, 404);
         $sme = $request->user()->role === TrainingRole::Sme;
+        $hasApprovedMaterials = $batch->approvedMaterials()->exists();
         $canEdit = Gate::allows('submitMaterials', $batch);
+        $backHref = $request->user()->role === TrainingRole::SuperAdmin
+            ? route('filament.admin.resources.batch-training.view', ['record' => $batch])
+            : route('filament.workspace.resources.batch-training.view', ['record' => $batch]);
         $roster = $batch->assignments()->when($sme, fn ($q) => $q->where('sme_id', auth()->id()))->whereHas('member', fn ($q) => $q->whereNull('deactivated_at'))->with(['member', 'latestAttempt', 'moduleAttempts'])->get()->keyBy('id');
-        $eligible = $roster->map(function (TrainingAssignment $a) use ($batch): ?array {
-            $need = $a->briefingRequirement($batch);
+        $records = TrainingAssignment::briefingRecords($roster->modelKeys());
+        $eligible = $roster->map(function (TrainingAssignment $a) use ($batch, $records): ?array {
+            $need = $a->briefingRequirement($batch, $records->get($a->id, collect()));
             if (! $need || $need['schedule'] || $a->postTestDeadlinePassed($batch)) {
                 return null;
             }
@@ -66,7 +71,16 @@ class SocializationController extends Controller
                 'members' => $list->map(fn (object $m): array => ['id' => $m->id, 'name' => $roster[$m->training_assignment_id]->member->name, 'attendance' => $m->attendance, 'repeat' => (bool) $m->after_attempt_id])->values()];
         });
 
-        return Inertia::render('Briefings', ['title' => $batch->title, 'url' => route('member.briefings', $batch), 'sessions' => $items, 'eligible' => $eligible, 'canEdit' => $canEdit, 'isSme' => $sme]);
+        return Inertia::render('Briefings', [
+            'title' => $batch->title,
+            'url' => route('member.briefings', $batch),
+            'backHref' => $backHref,
+            'sessions' => $items,
+            'eligible' => $eligible,
+            'canEdit' => $canEdit,
+            'hasApprovedMaterials' => $hasApprovedMaterials,
+            'isSme' => $sme,
+        ]);
     }
 
     public function schedule(Request $request, TrainingBatch $batch): RedirectResponse
@@ -76,18 +90,22 @@ class SocializationController extends Controller
         $end = $start->addMinutes((int) $data['minutes']);
         DB::transaction(function () use ($batch, $data, $start, $end): void {
             $batch = $this->editable($batch);
+            if (! $batch->approvedMaterials()->exists()) {
+                throw ValidationException::withMessages(['start' => 'Materi batch harus disetujui HR terlebih dahulu sebelum menjadwalkan sosialisasi.']);
+            }
             if ($start->toDateString() < $batch->scheduled_on->toDateString() || $end->isPast() || ! $start->isSameDay($end)) {
                 throw ValidationException::withMessages(['start' => 'Pilih sesi yang belum berakhir, dalam satu hari dan mulai tanggal training.']);
             }
             DB::table('users')->where('id', auth()->id())->lockForUpdate()->firstOrFail();
-            if (DB::table('briefings')->where('sme_id', auth()->id())->whereNull('cancelled_at')->where('starts_at', '<', $end)->where('ends_at', '>', $start)->exists()) {
+            if (DB::table('briefings')->whereIn('training_batch_id', TrainingBatch::whereNull('archived_at')->select('id'))->where('sme_id', auth()->id())->whereNull('cancelled_at')->where('starts_at', '<', $end)->where('ends_at', '>', $start)->exists()) {
                 throw ValidationException::withMessages(['start' => 'Jadwal bertabrakan dengan sesi Anda.']);
             }
             $assignments = $batch->assignments()->whereIn('id', $data['members'])->where('sme_id', auth()->id())->whereHas('member', fn ($q) => $q->whereNull('deactivated_at'))->with('member', 'latestAttempt', 'moduleAttempts')->lockForUpdate()->get();
             abort_unless($assignments->count() === count($data['members']), 403);
             $id = DB::table('briefings')->insertGetId(['training_batch_id' => $batch->id, 'sme_id' => auth()->id(), 'starts_at' => $start, 'ends_at' => $end, 'location' => $data['location'], 'created_at' => now(), 'updated_at' => now()]);
+            $records = TrainingAssignment::briefingRecords($assignments->modelKeys());
             foreach ($assignments as $a) {
-                $need = $a->briefingRequirement($batch);
+                $need = $a->briefingRequirement($batch, $records->get($a->id, collect()));
                 $due = $a->postTestDueOn($batch);
                 if (! $need || $need['schedule'] || ($due && $start->toDateString() > $due->toDateString())) {
                     throw ValidationException::withMessages(['members' => 'Periksa jadwal aktif, tenggat dan sisa percobaan peserta.']);
@@ -97,7 +115,12 @@ class SocializationController extends Controller
             TrainingFollowUp::audit('Briefing', $id, 'created', $data);
             DB::afterCommit(function () use ($assignments, $batch, $data, $start): void {
                 foreach ($assignments as $a) {
-                    TrainingFollowUp::notice($a->member, 'Jadwal sosialisasi baru', $batch->title.' · '.$start->format('d/m/Y H:i').' WIB · '.$data['location'].' '.route('member.materials', $batch));
+                    TrainingFollowUp::notice(
+                        $a->member,
+                        'Jadwal sosialisasi baru',
+                        $batch->title.' · '.$start->format('d/m/Y H:i').' WIB · '.$data['location'].' '.route('member.materials', $batch),
+                        route('member.materials', $batch, absolute: false),
+                    );
                 }
             });
         });
@@ -121,7 +144,12 @@ class SocializationController extends Controller
                 DB::afterCommit(function () use ($batch, $row, $session): void {
                     $invited = DB::table('briefing_members')->where('briefing_id', $session)->select('training_assignment_id');
                     foreach ($batch->assignments()->whereIn('id', $invited)->where('sme_id', $row->sme_id)->with('member')->get() as $assignment) {
-                        TrainingFollowUp::notice($assignment->member, 'Sosialisasi dibatalkan', $batch->title.' · '.$row->starts_at.' WIB. Periksa jadwal baru di portal.');
+                        TrainingFollowUp::notice(
+                            $assignment->member,
+                            'Sosialisasi dibatalkan',
+                            $batch->title.' · '.$row->starts_at.' WIB. Periksa jadwal baru di portal.',
+                            route('member.materials', $batch, absolute: false),
+                        );
                     }
                 });
 

@@ -17,6 +17,11 @@ class TrainingBatchPolicy
         return in_array($user->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin, TrainingRole::Sme], true);
     }
 
+    public function view(User $user, TrainingBatch $batch): bool
+    {
+        return $this->viewParticipantResults($user, $batch);
+    }
+
     public function viewResults(User $user, TrainingBatch $batch): bool
     {
         return in_array($user->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin], true);

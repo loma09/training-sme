@@ -8,7 +8,8 @@ h3{font-size:11px;margin:6px 0 0}p{margin:4px 0;overflow-wrap:anywhere}section{b
 @foreach ($rows as $row)
 <section>
 <h2>{{ $row['member'] }} · {{ $row['department'] }} — {{ $row['batch'] }} · {{ $row['status'] }}</h2>
-<p>Atasan {{ $row['manager'] }} | SME {{ $row['sme'] }} | Jadwal {{ $row['date'] }} | Tenggat {{ $row['deadline'] ?? '—' }}</p>
+<p>Tim saat ini · {{ $row['team'] ?? 'Tanpa tim' }} &nbsp; | &nbsp; Kategori · {{ $row['category'] ?? 'Tanpa kategori' }}</p>
+<p>Atasan {{ $row['manager'] }} | SME {{ $row['sme'] }} | Jadwal {{ $row['date'] }} | Tenggat {{ $row['deadline'] ?? '—' }}@if(! empty($row['averageRating'])) | Rata-rata evaluasi {{ $row['averageRating'] }}/5 @endif</p>
 <p>Sosialisasi · {{ implode(' / ', $row['attendance']) }}</p>
 <p>Post-test · {{ $row['test'] }} · Minimal {{ $row['threshold'] }} · {{ implode(' / ', $row['scores']) }}</p>
 @foreach ($row['tasks'] as $task)

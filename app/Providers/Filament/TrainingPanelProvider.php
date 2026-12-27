@@ -2,8 +2,11 @@
 
 namespace App\Providers\Filament;
 
-use App\Enums\TrainingRole;
+use App\Http\Controllers\ComplianceController;
+use App\Http\Controllers\PushController;
+use App\Http\Controllers\TwoFactorController;
 use App\Http\Middleware\EnsureActiveTrainingAccount;
+use App\Http\Middleware\MemberInertia;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -20,6 +23,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 abstract class TrainingPanelProvider extends PanelProvider
@@ -47,10 +51,23 @@ abstract class TrainingPanelProvider extends PanelProvider
                 PanelsRenderHook::HEAD_END,
                 fn (): View => view('filament.theme-polish'),
             )
+            ->authenticatedRoutes(function (): void {
+                Route::middleware(MemberInertia::class)->name('portal.')->group(function (): void {
+                    Route::get('kepatuhan', [ComplianceController::class, 'index'])->name('compliance');
+                    Route::get('notifikasi', [PushController::class, 'show'])->name('push');
+                    Route::get('keamanan', [TwoFactorController::class, 'show'])->name('two-factor');
+                });
+            })
             ->navigationItems([
-                NavigationItem::make('Kepatuhan & evaluasi')->url(fn (): string => route('member.compliance'))->icon('heroicon-o-chart-bar')->sort(20),
-                NavigationItem::make('Keamanan akun')->url(fn (): string => route('member.two-factor'))->icon('heroicon-o-lock-closed')->sort(21)
-                    ->visible(fn (): bool => in_array(auth()->user()?->role, [TrainingRole::SuperAdmin, TrainingRole::HrAdmin], true)),
+                NavigationItem::make('Kepatuhan & evaluasi')->icon('heroicon-o-chart-bar')->sort(20)
+                    ->url(fn () => $panel->route('portal.compliance'))
+                    ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.compliance')),
+                NavigationItem::make('Notifikasi')->icon('heroicon-o-bell')->sort(21)
+                    ->url(fn () => $panel->route('portal.push'))
+                    ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.push')),
+                NavigationItem::make('Keamanan akun')->icon('heroicon-o-lock-closed')->sort(22)
+                    ->url(fn () => $panel->route('portal.two-factor'))
+                    ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.two-factor')),
             ])
             ->authGuard('web')
             ->login(fn () => redirect()->route('login'))

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\TrainingRole;
 use App\Services\TrainingPush;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,10 @@ class PushController extends Controller
             $table->where('endpoint_hash', $hash)->where('user_id', auth()->id())->delete();
         }
 
-        return to_route('member.push');
+        return match ($request->user()->role) {
+            TrainingRole::SuperAdmin => to_route('filament.admin.portal.push'),
+            TrainingRole::HrAdmin, TrainingRole::Sme => to_route('filament.workspace.portal.push'),
+            default => to_route('member.push'),
+        };
     }
 }

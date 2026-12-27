@@ -5,14 +5,17 @@ namespace Tests\Feature;
 use App\Enums\TrainingRole;
 use App\Filament\Resources\DepartmentResource\Pages\ListDepartments;
 use App\Filament\Resources\PositionResource\Pages\ListPositions;
+use App\Filament\Resources\TeamResource\Pages\ListTeams;
 use App\Filament\Resources\TrainingBatchResource\Pages\CreateTrainingBatch;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
+use App\Filament\Resources\TrainingCategoryResource\Pages\ListTrainingCategories;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Department;
 use App\Models\Position;
 use App\Models\Team;
 use App\Models\TrainingAuditEntry;
 use App\Models\TrainingBatch;
+use App\Models\TrainingCategory;
 use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\FactoryEmployeeDemoSeeder;
@@ -93,6 +96,146 @@ class TrainingAdministrationTest extends TestCase
 
         $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
         $this->get('/admin/backup')->assertOk()->assertSee('Backup terakhir');
+    }
+
+    public function test_direct_department_position_and_team_assignment_preserves_existing_placements(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        $department = Department::create(['name' => 'Produksi']);
+        $other = Department::create(['name' => 'Gudang']);
+        $job = $department->positions()->create(['name' => 'Operator']);
+        $member = $this->employee();
+        $sme = $this->employee(TrainingRole::Sme);
+        $outside = $this->employee();
+        $outside->update(['department_id' => $other->id]);
+        $action = TestAction::make('employees')->table($department);
+        Livewire::test(ListDepartments::class)->callAction($action, ['add' => [$member->id, $sme->id]])
+            ->assertHasNoActionErrors();
+        $this->assertSame($department->id, $member->fresh()->department_id);
+        $args = ['department' => $department->id, 'position' => $job->id];
+        Livewire::test(ListDepartments::class)
+            ->callAction('positionEmployees', ['add' => [$member->id]], arguments: $args)->assertHasNoActionErrors();
+        $this->assertSame($job->id, $member->fresh()->position_id);
+        Livewire::test(ListDepartments::class)
+            ->callAction(TestAction::make('addTeam')->table($department), ['name' => 'Line A', 'add_members' => [$sme->id]])->assertHasNoActionErrors();
+        $this->assertSame($department->teams()->sole()->id, $sme->fresh()->team_id);
+        Livewire::test(ListDepartments::class)->callAction($action, ['remove' => [$member->id, $sme->id]]);
+        $this->assertSame(2, $department->employees()->count());
+        Livewire::test(ListPositions::class)->callAction(TestAction::make('employees')->table($job), ['add' => [$outside->id]])->assertHasActionErrors();
+        Livewire::test(ListPositions::class)->callAction(TestAction::make('employees')->table($job), ['remove' => [$member->id]])->assertHasNoActionErrors();
+        $this->assertNull($member->fresh()->position_id);
+        $this->assertSame($department->id, $member->fresh()->department_id);
+    }
+
+    public function test_direct_creation_of_organization_options_from_employee_form(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        $page = Livewire::test(ListUsers::class)->mountAction('create');
+        foreach (['department_id' => 'Maintenance', 'position_id' => 'Mekanik', 'team_id' => 'Line 1'] as $field => $name) {
+            $page->callAction(TestAction::make('createOption')->schemaComponent($field, 'mountedActionSchema0'), ['name' => $name])
+                ->assertHasNoActionErrors();
+        }
+        $department = Department::sole();
+        $this->assertSame('Mekanik', $department->positions()->sole()->name);
+        $this->assertSame('Line 1', $department->teams()->sole()->name);
+        $this->assertSame(1, User::count());
+    }
+
+    public function test_direct_manager_assignment_checks_permissions_and_prevents_loops(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        $lead = $this->employee(TrainingRole::Manager);
+        $boss = $this->employee(TrainingRole::Manager);
+        $lead->update(['manager_id' => $boss->id]);
+        $member = $this->employee();
+        $action = TestAction::make('directReports')->table($lead);
+        Livewire::test(ListUsers::class)->assertActionHidden($action);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        Livewire::test(ListUsers::class)->callAction($action, ['add' => [$boss->id]])->assertHasActionErrors();
+        $this->assertNull($boss->fresh()->manager_id);
+        Livewire::test(ListUsers::class)->callAction($action, ['add' => [$member->id]])->assertHasNoActionErrors();
+        $this->assertSame($lead->id, $member->fresh()->manager_id);
+        Livewire::test(ListUsers::class)->callAction($action, ['remove' => [$member->id]])->assertHasNoActionErrors();
+        $this->assertNull($member->fresh()->manager_id);
+    }
+
+    public function test_direct_category_assignment_respects_batch_permissions_and_archive(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        $category = TrainingCategory::create(['name' => 'K3']);
+        $batch = TrainingBatch::create(['title' => 'APD', 'scheduled_on' => today()]);
+        $archive = TrainingBatch::create(['title' => 'Arsip', 'scheduled_on' => today()]);
+        $archive->archived_at = now();
+        $archive->save();
+        $action = TestAction::make('batches')->table($category);
+        Livewire::test(ListTrainingCategories::class)->callAction($action, ['add' => [$batch->id]])->assertHasNoActionErrors();
+        $this->assertSame($category->id, $batch->fresh()->training_category_id);
+        Livewire::test(ListTrainingCategories::class)->callAction($action, ['add' => [$archive->id]])->assertHasActionErrors();
+        $this->assertNull($archive->fresh()->training_category_id);
+        Livewire::test(ListTrainingCategories::class)->callAction($action, ['remove' => [$batch->id]])->assertHasNoActionErrors();
+        $this->assertNull($batch->fresh()->training_category_id);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        Livewire::test(ListTrainingCategories::class)->assertActionHidden($action);
+    }
+
+    public function test_team_roster_can_be_populated_on_creation_and_updated_by_name(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $hr = $this->employee(TrainingRole::HrAdmin);
+        $this->actingAs($hr);
+        $department = Department::create(['name' => 'Operasional']);
+        $member = $this->employee();
+        $sme = $this->employee(TrainingRole::Sme);
+        User::whereKey([$hr->id, $member->id, $sme->id])->update(['department_id' => $department->id]);
+        Livewire::test(ListTeams::class)
+            ->callAction('create', ['name' => 'Line A', 'department_id' => $department->id, 'add_members' => [$member->id, $hr->id]])
+            ->assertHasNoActionErrors();
+        $team = Team::sole();
+        $this->assertEqualsCanonicalizing([$hr->id, $member->id], $team->employees()->pluck('id')->all());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        Livewire::test(ListTeams::class)
+            ->callAction(TestAction::make('members')->table($team), ['add_members' => [$sme->id], 'remove_members' => [$member->id]])
+            ->assertHasNoActionErrors()->assertSee($sme->name);
+        $this->assertEqualsCanonicalizing([$hr->id, $sme->id], $team->employees()->pluck('id')->all());
+        $this->assertNull($member->fresh()->team_id);
+        $this->assertSame(TrainingRole::Sme, $sme->fresh()->role);
+        $this->assertSame($department->id, $member->fresh()->department_id);
+    }
+
+    public function test_team_roster_rejects_invalid_members_and_preserves_other_teams(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        $dept = Department::create(['name' => 'Produksi']);
+        $team = $dept->teams()->create(['name' => 'Shift A']);
+        $other = $dept->teams()->create(['name' => 'Shift B']);
+        $assigned = $this->employee();
+        $assigned->update(['department_id' => $dept->id, 'team_id' => $other->id]);
+        $inactive = $this->employee();
+        $inactive->department_id = $dept->id;
+        $inactive->deactivated_at = now();
+        $inactive->save();
+        $admin = $this->employee(TrainingRole::SuperAdmin);
+        $admin->update(['department_id' => $dept->id]);
+        $outsider = $this->employee();
+        $outsider->update(['department_id' => Department::create(['name' => 'Logistik'])->id]);
+        $existing = $this->employee();
+        $existing->update(['department_id' => $dept->id, 'team_id' => $team->id]);
+        $action = TestAction::make('members')->table($team);
+        foreach ([$assigned, $inactive, $admin, $outsider] as $invalid) {
+            Livewire::test(ListTeams::class)->callAction($action, ['add_members' => [$invalid->id]])->assertHasActionErrors();
+        }
+        Livewire::test(ListTeams::class)->callAction($action, ['remove_members' => [$assigned->id]])->assertHasActionErrors();
+        $this->assertSame($other->id, $assigned->fresh()->team_id);
+        $this->assertSame([$existing->id], $team->employees()->pluck('id')->all());
     }
 
     public function test_hr_reads_accounts_and_super_admin_manages_them(): void

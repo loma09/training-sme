@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Actions\ManageEmployees;
 use App\Filament\Resources\PositionResource\Pages\ListPositions;
 use App\Models\Position;
 use Filament\Actions\Action;
@@ -60,10 +61,13 @@ class PositionResource extends Resource
                 TextColumn::make('reportsTo.name')->label('Jabatan atasan')
                     ->description(fn (Position $record): ?string => $record->reportsTo?->department->name)
                     ->placeholder('Tanpa atasan'),
+                TextColumn::make('employees.name')->label('Nama karyawan')->searchable()
+                    ->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('Belum terisi'),
                 TextColumn::make('employees_count')->label('Karyawan')->counts('employees'),
             ])
             ->modifyQueryUsing(fn ($query) => $query->with(['department', 'reportsTo.department']))
             ->recordActions([
+                ManageEmployees::make(),
                 EditAction::make()->label('Ubah')
                     ->using(fn (Position $record, array $data, Action $action): Position => self::savePosition($data, $action, $record)),
                 DeleteAction::make()->label('Hapus')->authorize('delete'),

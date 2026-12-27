@@ -3,17 +3,21 @@
 namespace App\Filament\Resources;
 
 use App\Enums\TrainingRole;
+use App\Filament\Actions\ManageEmployees;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Department;
 use App\Models\Position;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\TrainingFollowUp;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -25,6 +29,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -69,7 +74,7 @@ class UserResource extends Resource
                     ->rule(fn (?User $record) => Rule::in(array_keys(self::roleOptions($record)))),
                 TextInput::make('whatsapp_number')->label('Nomor WhatsApp')->tel()->trim()
                     ->maxLength(17)->rule('regex:/^\+?[0-9]{8,16}$/D')
-                    ->helperText('Gunakan angka, dengan awalan + jika memakai kode negara.'),
+                    ->helperText('Kontak koordinasi HR (opsional; notifikasi otomatis dikirim lewat email & Web Push).'),
                 TextInput::make('password')
                     ->label('Kata sandi')->password()->revealable()->minLength(12)->maxLength(72)
                     ->visible(fn (Get $get, ?User $record): bool => $record !== null || $get('create_login'))
@@ -82,6 +87,14 @@ class UserResource extends Resource
                 Select::make('department_id')
                     ->label('Departemen')->searchable()->preload()
                     ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->createOptionForm([
+                        TextInput::make('name')->label('Nama departemen')->trim()->required()->maxLength(150)->unique(table: Department::class, ignoreRecord: false),
+                    ])
+                    ->createOptionUsing(function (array $data): int {
+                        Gate::authorize('create', Department::class);
+
+                        return Department::create(['name' => $data['name']])->id;
+                    })
                     ->exists('departments', 'id')->live()
                     ->afterStateUpdated(function (Set $set): void {
                         $set('team_id', null);
@@ -91,12 +104,27 @@ class UserResource extends Resource
                     ->label('Jabatan')->searchable()->preload()->live()
                     ->disabled(fn (Get $get): bool => blank($get('department_id')))
                     ->dehydrated()
+                    ->createOptionForm(fn (Get $get) => [
+                        self::unitName('Nama jabatan', Position::class, $get('department_id')),
+                        Select::make('reports_to_id')->label('Jabatan atasan')->searchable()
+                            ->options(fn () => Position::with('department')->orderBy('name')->get()
+                                ->mapWithKeys(fn (Position $job) => [$job->id => $job->name.' · '.$job->department->name])),
+                    ])
+                    ->createOptionUsing(fn (Get $get, array $data, Action $action) => PositionResource::savePosition([
+                        'department_id' => $get('department_id'), 'name' => $data['name'], 'reports_to_id' => $data['reports_to_id'] ?? null,
+                    ], $action)->id)
                     ->options(fn (Get $get): array => Position::query()->where('department_id', $get('department_id'))->orderBy('name')->pluck('name', 'id')->all())
                     ->rule(fn (Get $get) => Rule::exists('positions', 'id')->where('department_id', $get('department_id'))),
                 Select::make('team_id')
                     ->label('Tim')->searchable()
                     ->disabled(fn (Get $get): bool => blank($get('department_id')))
                     ->dehydrated()
+                    ->createOptionForm(fn (Get $get) => [
+                        self::unitName('Nama tim', Team::class, $get('department_id')),
+                    ])
+                    ->createOptionUsing(fn (Get $get, array $data, Action $action) => TeamResource::createTeam([
+                        'department_id' => $get('department_id'), 'name' => $data['name'],
+                    ], $action)->id)
                     ->options(fn (Get $get): array => Team::query()->where('department_id', $get('department_id'))->orderBy('name')->pluck('name', 'id')->all())
                     ->rule(fn (Get $get) => Rule::exists('teams', 'id')->where('department_id', $get('department_id'))),
                 Select::make('manager_id')
@@ -107,6 +135,13 @@ class UserResource extends Resource
                     ->columnSpanFull(),
             ]),
         ]);
+    }
+
+    private static function unitName(string $label, string $model, mixed $departmentId): TextInput
+    {
+        return TextInput::make('name')->label($label)->trim()->required()->maxLength(150)
+            ->unique(table: $model, ignoreRecord: false,
+                modifyRuleUsing: fn ($rule) => $rule->where('department_id', $departmentId));
     }
 
     private static function managerOptions(mixed $positionId, ?User $record): array
@@ -171,11 +206,19 @@ class UserResource extends Resource
                 TextColumn::make('account_status')->label('Status akun')
                     ->state(fn (User $record): string => ! $record->hasLoginAccount()
                         ? ($record->deactivated_at === null ? 'Tanpa akun' : 'Diarsipkan')
-                        : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif')),
+                        : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif').($record->two_factor_secret ? ' · 2FA' : '')),
             ])
             ->searchPlaceholder('Cari nama, NIK, atau email')
             ->filters([
                 SelectFilter::make('department')->label('Departemen')->relationship('department', 'name'),
+                SelectFilter::make('position')->label('Jabatan')->searchable()
+                    ->options(fn () => Position::with('department')->orderBy('name')->get()
+                        ->mapWithKeys(fn (Position $position) => [$position->id => $position->department->name.' · '.$position->name]))
+                    ->attribute('position_id'),
+                SelectFilter::make('team')->label('Tim')->searchable()
+                    ->options(fn () => Team::with('department')->orderBy('name')->get()
+                        ->mapWithKeys(fn (Team $team) => [$team->id => $team->department->name.' · '.$team->name]))
+                    ->attribute('team_id'),
                 SelectFilter::make('active')->label('Status akun')->options(['1' => 'Aktif', '0' => 'Nonaktif', 'profile' => 'Tanpa akun', 'archived' => 'Diarsipkan'])
                     ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                         '1' => $query->whereNull('deactivated_at')->whereNotNull('email'),
@@ -194,6 +237,8 @@ class UserResource extends Resource
                     }),
             ], layout: FiltersLayout::AboveContent)->filtersFormColumns(3)
             ->recordActions([
+                ManageEmployees::make('directReports')->label('Bawahan')
+                    ->visible(fn (User $record) => $record->role === TrainingRole::Manager && ! $record->deactivated_at && $record->hasLoginAccount()),
                 Action::make('toggleActive')
                     ->label(fn (User $record): string => match (true) {
                         $record->hasLoginAccount() => $record->deactivated_at === null ? 'Nonaktifkan' : 'Aktifkan kembali',
@@ -218,6 +263,48 @@ class UserResource extends Resource
                                 DB::table(config('session.table', 'sessions'))->where('user_id', $employee->getKey())->delete();
                             }
                         });
+                    }),
+                Action::make('resetTwoFactor')
+                    ->label('Reset 2FA')
+                    ->color('warning')
+                    ->visible(fn (User $record): bool => $record->two_factor_secret !== null)
+                    ->authorize(fn (User $record): bool => Gate::allows('update', $record) && $record->getKey() !== auth()->id())
+                    ->requiresConfirmation()
+                    ->modalHeading('Reset verifikasi dua langkah (2FA)')
+                    ->modalDescription('Gunakan hanya jika perangkat Google Authenticator pengguna hilang atau tidak bisa diakses. Sesi login aktif pengguna juga akan diputus.')
+                    ->schema([
+                        Textarea::make('reason')->label('Alasan reset 2FA')->required()->maxLength(500),
+                    ])
+                    ->action(function (User $record, array $data): void {
+                        DB::transaction(function () use ($record, $data): void {
+                            $employee = User::query()->lockForUpdate()->findOrFail($record->getKey());
+                            Gate::authorize('update', $employee);
+                            abort_if($employee->getKey() === auth()->id(), 403);
+                            if ($employee->two_factor_secret === null) {
+                                return;
+                            }
+
+                            $employee->two_factor_secret = null;
+                            $employee->two_factor_counter = null;
+                            $employee->save();
+
+                            if (config('session.driver') === 'database') {
+                                DB::table(config('session.table', 'sessions'))->where('user_id', $employee->getKey())->delete();
+                            }
+
+                            TrainingFollowUp::audit('User', $employee->id, '2fa_reset', ['reason' => trim($data['reason'])]);
+
+                            DB::afterCommit(function () use ($employee): void {
+                                TrainingFollowUp::notice(
+                                    $employee,
+                                    'Verifikasi dua langkah direset',
+                                    'Super Admin mereset verifikasi dua langkah (2FA) akun Training SME Anda. Silakan masuk kembali dan aktifkan ulang 2FA di '.route('member.two-factor'),
+                                    route('member.two-factor', absolute: false),
+                                );
+                            });
+                        });
+
+                        Notification::make()->success()->title('2FA pengguna berhasil direset')->send();
                     }),
                 EditAction::make()->label('Edit karyawan')
                     ->using(fn (User $record, array $data, Action $action): User => self::saveEmployee($data, $action, $record)),
@@ -261,16 +348,7 @@ class UserResource extends Resource
             if ($managerId !== null && $managerId !== $employee->manager_id && ($employees->get($managerId)?->deactivated_at !== null || ! $employees->get($managerId)?->hasLoginAccount())) {
                 self::invalid($action, 'manager_id', 'Pilih akun Atasan yang aktif.');
             }
-            $visited = $employee->exists ? [$employee->id => true] : [];
-            for ($parent = $managerId; $parent !== null;) {
-                $manager = $employees->get($parent);
-                if (isset($visited[$parent]) || $manager?->role !== TrainingRole::Manager) {
-                    self::invalid($action, 'manager_id', 'Pilih akun Atasan yang tidak membentuk hubungan atasan melingkar.');
-                }
-
-                $visited[$parent] = true;
-                $parent = $manager->manager_id;
-            }
+            self::validateManagerChain($employee, $managerId, $employees, $action, 'manager_id');
 
             if (filled($data['team_id'] ?? null)) {
                 $team = Team::query()->lockForUpdate()->find($data['team_id']);
@@ -308,6 +386,20 @@ class UserResource extends Resource
 
             return $employee;
         }, attempts: 3);
+    }
+
+    public static function validateManagerChain(User $employee, ?int $managerId, Collection $employees, Action $action, string $field): void
+    {
+        $visited = $employee->exists ? [$employee->id => true] : [];
+        for ($parent = $managerId; $parent !== null;) {
+            $manager = $employees->get($parent);
+            if (isset($visited[$parent]) || $manager?->role !== TrainingRole::Manager) {
+                self::invalid($action, $field, 'Pilih akun Atasan yang tidak membentuk hubungan atasan melingkar.');
+            }
+
+            $visited[$parent] = true;
+            $parent = $manager->manager_id;
+        }
     }
 
     private static function invalid(Action $action, string $field, string $message): never

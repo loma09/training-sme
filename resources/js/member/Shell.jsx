@@ -10,8 +10,15 @@ export function Brand() {
 }
 
 export default function Shell({ title, children, className = '', home = '/member', homeLabel = 'Training Saya' }) {
-    const { url, props: { trainingWorkspace, portalRole, trainingNotice } } = usePage();
+    const { url, props: { insidePanel, trainingWorkspace, portalRole, trainingNotice } } = usePage();
     if (portalRole === 'manager') { home = '/member/tim'; homeLabel = 'Tim Saya'; }
+    if (insidePanel) {
+        return <section className={'panel-workflow ' + className}>
+            <Head title={title} />
+            {trainingNotice && <p className="schedule-notice" role="status">{trainingNotice}</p>}
+            {children}
+        </section>;
+    }
     const isHome = url === home || url.startsWith(home + '?');
 
     return (
@@ -19,17 +26,27 @@ export default function Shell({ title, children, className = '', home = '/member
             <Head title={title} />
             <a href="#main" className="skip-link">Lewati ke isi</a>
             <header className="portal-header">
-                <div className={trainingWorkspace ? "portal-bar has-workspace" : "portal-bar"}>
+                <div className={'portal-bar' + (trainingWorkspace ? ' has-workspace' : ' has-portal-links')}>
                     <Brand />
                     <nav aria-label="Navigasi utama">
-                        {portalRole === 'super_admin' ? <a className="nav-pill" href="/admin">Dasbor admin</a> : <Link href={home} className={'nav-pill' + (isHome ? ' is-active' : '')}>
+                        <div className="portal-links">
+                        {portalRole === 'super_admin' ? <a className="nav-pill" href="/admin">Dasbor admin</a> : <Link href={home} aria-current={isHome ? 'page' : undefined} className={'nav-pill' + (isHome ? ' is-active' : '')}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                 <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
                                 <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
                             </svg>
                             {homeLabel}
                         </Link>}
+                        {['member', 'manager'].includes(portalRole) && <>
+                            <Link href="/member/kepatuhan" className="nav-pill" aria-current={url.startsWith('/member/kepatuhan') ? 'page' : undefined}>
+                                Kepatuhan & evaluasi
+                            </Link>
+                            <Link href="/member/notifikasi" className="nav-pill" aria-current={url.startsWith('/member/notifikasi') ? 'page' : undefined}>
+                                Notifikasi
+                            </Link>
+                        </>}
                         {trainingWorkspace && <a href={trainingWorkspace} className="nav-pill workspace-link">Kelola Training</a>}
+                        </div>
                         <Link href="/member/logout" method="post" as="button" className="logout-btn" aria-label="Keluar"
                             onSuccess={() => {
                                 try {
@@ -49,11 +66,7 @@ export default function Shell({ title, children, className = '', home = '/member
                 </div>
             </header>
             <main id="main" tabIndex={-1} className={'portal-main ' + className}>
-                {(isHome || className === 'workflow') && <nav className="workflow-links" aria-label="Tindak lanjut">
-                    <Link href="/member/kepatuhan" aria-current={url.startsWith('/member/kepatuhan') ? 'page' : undefined}>Kepatuhan & evaluasi</Link>
-                    <Link href="/member/notifikasi" aria-current={url.startsWith('/member/notifikasi') ? 'page' : undefined}>Notifikasi</Link>
-                    {['super_admin','hr_admin'].includes(portalRole) && <Link href="/member/keamanan" aria-current={url.startsWith('/member/keamanan') ? 'page' : undefined}>Keamanan akun</Link>}
-                </nav>}
+
                 {trainingNotice && <p className="schedule-notice" role="status">{trainingNotice}</p>}
                 {children}
             </main>

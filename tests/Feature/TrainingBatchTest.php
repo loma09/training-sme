@@ -10,8 +10,10 @@ use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingModules;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingQuestions;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingResults;
+use App\Models\Department;
 use App\Models\SmeTrainingSession;
 use App\Models\TrainingBatch;
+use App\Models\TrainingCategory;
 use App\Models\TrainingMaterial;
 use App\Models\User;
 use App\Services\TrainingQuestionPdfImport;
@@ -27,6 +29,133 @@ use Tests\TestCase;
 class TrainingBatchTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_hr_adds_a_team_once_without_replacing_existing_pairs_or_enrolling_the_mentor(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $department = Department::create(['name' => 'Produksi']);
+        $team = $department->teams()->create(['name' => 'Line A']);
+        $first = $this->user(TrainingRole::Member);
+        $second = $this->user(TrainingRole::Member);
+        $inactive = $this->user(TrainingRole::Member);
+        $inactive->deactivated_at = now();
+        $inactive->save();
+        $mentor = $this->user(TrainingRole::Sme);
+        $original = $this->user(TrainingRole::Sme);
+        User::whereKey([$first->id, $second->id, $mentor->id, $inactive->id, $original->id])
+            ->update(['department_id' => $department->id, 'team_id' => $team->id]);
+        $action = TestAction::make('addTeam')->schemaComponent('assignments', 'form');
+        $page = Livewire::test(CreateTrainingBatch::class)
+            ->fillForm(['title' => 'Orientasi', 'scheduled_on' => today()->addDay()->toDateString(),
+                'assignments' => [['member_id' => $first->id, 'sme_id' => $original->id]]])
+            ->goToWizardStep(3)
+            ->callAction($action, ['team_id' => $team->id, 'sme_id' => $mentor->id])
+            ->assertHasNoActionErrors();
+        $this->assertDatabaseCount('training_batches', 0);
+        $this->assertCount(2, $page->get('data.assignments'));
+        $page->goToWizardStep(4)->assertSee('Line A')->call('create')->assertHasNoFormErrors();
+        $batch = TrainingBatch::sole();
+        $this->assertEquals([$first->id => $original->id, $second->id => $mentor->id], $batch->assignments()->pluck('sme_id', 'member_id')->all());
+    }
+
+    public function test_direct_category_creation_preselects_the_category_in_the_batch_draft(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $page = Livewire::test(CreateTrainingBatch::class)
+            ->callAction(TestAction::make('createOption')->schemaComponent('training_category_id', 'form'), ['name' => 'Kualitas'])
+            ->assertHasNoActionErrors();
+        $this->assertEquals(TrainingCategory::sole()->id, $page->get('data.training_category_id'));
+        $this->assertDatabaseCount('training_batches', 0);
+    }
+
+    public function test_group_picker_can_combine_a_position_and_department_without_duplicates(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $dept = Department::create(['name' => 'QA']);
+        $job = $dept->positions()->create(['name' => 'Inspektor']);
+        $first = $this->user(TrainingRole::Member);
+        $first->update(['department_id' => $dept->id, 'position_id' => $job->id]);
+        $second = $this->user(TrainingRole::Member);
+        $second->update(['department_id' => $dept->id]);
+        $mentor = $this->user(TrainingRole::Sme);
+        $page = Livewire::test(CreateTrainingBatch::class)
+            ->fillForm(['title' => 'Uji', 'scheduled_on' => today()->addDay()->toDateString()])
+            ->goToWizardStep(3)
+            ->callAction(TestAction::make('addPosition')->schemaComponent('assignments', 'form'), ['position_id' => $job->id, 'sme_id' => $mentor->id])
+            ->assertHasNoActionErrors();
+        $this->assertEquals([$first->id], array_column($page->get('data.assignments'), 'member_id'));
+        $page->callAction(TestAction::make('addDepartment')->schemaComponent('assignments', 'form'), ['department_id' => $dept->id, 'sme_id' => $mentor->id])
+            ->assertHasNoActionErrors();
+        $this->assertEqualsCanonicalizing([$first->id, $second->id], array_column($page->get('data.assignments'), 'member_id'));
+    }
+
+    public function test_batch_wizard_validates_each_step_and_restores_only_the_current_hr_draft(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $hr = auth()->user();
+        $member = $this->user(TrainingRole::Member);
+        $sme = $this->user(TrainingRole::Sme);
+        Repeater::fake();
+
+        Livewire::test(CreateTrainingBatch::class)
+            ->assertWizardStepExists(4)
+            ->goToNextWizardStep()->assertHasFormErrors(['title'])
+            ->fillForm(['title' => 'Orientasi baru'])
+            ->goToNextWizardStep()
+            ->fillForm(['scheduled_on' => today()->addDays(3)->toDateString(), 'post_test_due_on' => today()->addDay()->toDateString()])
+            ->goToWizardStep(3)->assertHasFormErrors(['post_test_due_on']);
+        $this->assertDatabaseCount('training_batches', 0);
+
+        $this->usePanel(TrainingRole::HrAdmin);
+        Livewire::test(CreateTrainingBatch::class)->assertSet('data.title', null);
+        $this->actingAs($hr);
+        $page = Livewire::test(CreateTrainingBatch::class)
+            ->assertSet('data.title', 'Orientasi baru')
+            ->goToNextWizardStep()
+            ->fillForm(['post_test_due_on' => null])
+            ->goToWizardStep(3)
+            ->fillForm(['assignments' => [['member_id' => $member->id, 'sme_id' => $sme->id]]])
+            ->goToWizardStep(4)->assertHasNoFormErrors()
+            ->assertSee($member->name)->assertSee('Setelah batch dibuat');
+        $this->assertDatabaseCount('training_batches', 0);
+        $page->call('create')->assertHasNoFormErrors();
+        $batch = TrainingBatch::sole();
+        $page->assertRedirect(route('filament.admin.resources.batch-training.view', ['record' => $batch]));
+        Livewire::test(CreateTrainingBatch::class)->assertSet('data.title', null);
+        $this->get("/member/kelola/batch-training/{$batch->id}/detail")->assertOk()
+            ->assertSee('0 dari 5 tahap siap')->assertSee('1 peserta menunggu jadwal')
+            ->assertSee('HR dapat mencatat kehadiran')->assertSee('Tanpa tenggat');
+    }
+
+    public function test_batch_detail_tracks_readiness_and_keeps_sme_rosters_separate(): void
+    {
+        $this->usePanel(TrainingRole::HrAdmin);
+        $sme = $this->user(TrainingRole::Sme);
+        $batch = TrainingBatch::create(['title' => 'Pemeliharaan', 'scheduled_on' => today(), 'post_test_by_module' => true]);
+        $batch->syncAssignments([
+            ['member_id' => $this->user(TrainingRole::Member)->id, 'sme_id' => $sme->id],
+            ['member_id' => $this->user(TrainingRole::Member)->id, 'sme_id' => $this->user(TrainingRole::Sme)->id],
+        ]);
+        $batch->smeSessions()->update(['status' => SmeTrainingSession::ATTENDED]);
+        $module = $batch->modules()->create(['title' => 'Dasar', 'position' => 1]);
+        $batch->materials()->create(['title' => 'Panduan', 'position' => 1, 'pdf_path' => 'panduan.pdf',
+            'training_module_id' => $module->id, 'status' => TrainingMaterial::APPROVED]);
+        $url = "/member/kelola/batch-training/{$batch->id}/detail";
+        $this->get($url)->assertOk()->assertSee('3 dari 4 tahap siap')
+            ->assertSee('0 dari 2 peserta lulus')->assertSee('0 dari 1 modul memiliki soal')
+            ->assertDontSee('Jadwal sosialisasi');
+        $batch->materials()->update(['status' => TrainingMaterial::REJECTED]);
+        $this->get($url)->assertOk()->assertSee('2 dari 4 tahap siap')->assertSee('1 materi perlu direvisi SME');
+        $batch->materials()->update(['status' => TrainingMaterial::APPROVED]);
+        $this->actingAs($sme);
+        $this->get("/member/kelola/batch-training/{$batch->id}/detail")->assertOk()
+            ->assertSee('0 dari 1 peserta lulus')->assertDontSee('Data transisi');
+        $batch->archived_at = now();
+        $batch->save();
+        $this->get($url)->assertOk()->assertSee('Arsip batch')->assertDontSee('Persiapan training');
+        $this->usePanel(TrainingRole::Sme);
+        $this->get("/member/kelola/batch-training/{$batch->id}/detail")->assertNotFound();
+    }
 
     public function test_hr_can_create_a_batch_and_assign_members_to_different_smes(): void
     {
@@ -401,6 +530,15 @@ class TrainingBatchTest extends TestCase
         Livewire::test(TrainingQuestions::class, ['record' => $batch->id])->assertActionHidden($action);
 
         $this->actingAs($sme, 'web');
+        foreach (['uploadHere' => [TrainingMaterials::class, 'addMaterial'], 'questionHere' => [TrainingQuestions::class, 'addQuestion']] as $link => [$page,$target]) {
+            Livewire::test(TrainingModules::class, ['record' => $batch->id])
+                ->assertActionVisible(TestAction::make($link)->table($module));
+            Livewire::withQueryParams(['tableAction' => $target, 'tableActionArguments' => ['module' => $module->id]])
+                ->test($page, ['record' => $batch->id])
+                ->call('mountDefaultActions')
+                ->assertSet('mountedActions.0.name', $target)
+                ->assertActionDataSet(['training_module_id' => $module->id]);
+        }
         $manager = Livewire::test(TrainingQuestions::class, ['record' => $batch->id]);
 
         $manager->callAction($action, [
