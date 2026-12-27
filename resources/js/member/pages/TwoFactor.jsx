@@ -22,6 +22,7 @@ export default function TwoFactor({ qr }) {
                 <button disabled={form.processing}>{qr ? 'Aktifkan' : 'Nonaktifkan'}</button>
             </form>
             {Object.values(form.errors).map(error => <p role="alert" key={error} className="form-error">{error}</p>)}
+            <p className="recovery-hint">Jika perangkat Google Authenticator hilang atau terhapus, hubungi Super Admin (atau IT melalui perintah server <code>training:reset-2fa</code>) untuk mereset 2FA akun ini.</p>
         </section>
     </Shell>;
 }

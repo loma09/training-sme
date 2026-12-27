@@ -16,6 +16,11 @@ class SmeTrainingSession extends Model
 
     public const ABSENT = 'absent';
 
+    public function trainingBatch(): BelongsTo
+    {
+        return $this->belongsTo(TrainingBatch::class);
+    }
+
     public function sme(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sme_id');

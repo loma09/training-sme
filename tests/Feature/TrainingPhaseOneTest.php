@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\TrainingRole;
-use App\Filament\Pages\PhaseStatus;
 use App\Filament\Resources\TrainingBatchResource\Pages\SmeAttendance;
 use App\Filament\Resources\TrainingBatchResource\Pages\TrainingMaterials;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
@@ -293,22 +292,50 @@ class TrainingPhaseOneTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'new-import@example.test', 'position_id' => $position->id]);
     }
 
-    public function test_phase_status_page_and_dashboard_render_for_hr_and_sme(): void
+    public function test_workspace_dashboard_renders_and_removed_phase_status_route_is_not_found(): void
     {
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $department = Department::create(['name' => 'Produksi']);
+        $hr = $this->employee(TrainingRole::HrAdmin);
+        $sme = $this->employee(TrainingRole::Sme);
+        $member = $this->employee(TrainingRole::Member);
+        $member->update(['department_id' => $department->id]);
 
-        foreach ([TrainingRole::HrAdmin, TrainingRole::Sme] as $role) {
-            $user = $this->employee($role);
-            $this->actingAs($user, 'web');
+        $batch = TrainingBatch::create(['title' => 'GMP Steril', 'scheduled_on' => today()]);
+        $batch->syncAssignments([['sme_id' => $sme->id, 'member_id' => $member->id]]);
+        $batch->materials()->create([
+            'title' => 'Panduan Sterilisasi',
+            'position' => 1,
+            'pdf_path' => 'test.pdf',
+            'version' => 1,
+            'status' => TrainingMaterial::PENDING,
+            'submitted_by_id' => $sme->id,
+            'submitted_at' => now(),
+        ]);
 
-            $this->get('/member/kelola')->assertOk();
+        $this->actingAs($hr, 'web');
+        $this->get('/member/kelola')
+            ->assertOk()
+            ->assertSee('Ringkasan operasional training')
+            ->assertSee('Progres pelatihan per departemen')
+            ->assertSee('Perlu tindakan')
+            ->assertSee('Panduan Sterilisasi')
+            ->assertSee('GMP Steril');
+        $this->get('/member/kelola/status-fase')->assertNotFound();
 
-            Livewire::test(PhaseStatus::class)
-                ->assertOk()
-                ->assertSee('Fase 1')
-                ->assertSee('Fase 2')
-                ->assertSee('Fase 3');
-        }
+        $this->actingAs($sme, 'web');
+        $this->get('/member/kelola')
+            ->assertOk()
+            ->assertSee('Ringkasan pendampingan Anda')
+            ->assertSee('Progres peserta per batch')
+            ->assertSee('GMP Steril');
+        $this->get('/member/kelola/status-fase')->assertNotFound();
+
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin), 'web');
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Ringkasan operasional training')
+            ->assertSee('GMP Steril');
+        $this->get('/admin/status-fase')->assertNotFound();
     }
 
     public function test_deactivated_accounts_cannot_log_in_or_use_the_admin_panel(): void

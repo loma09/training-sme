@@ -1,13 +1,27 @@
 self.addEventListener('push', event => {
-    const title = event.data?.json()?.title || 'Training SME';
+    let data = {};
+    try {
+        data = event.data?.json() || {};
+    } catch {}
+    const title = data.title || 'Training SME';
+    const body = data.body || 'Buka portal untuk melihat detail.';
+    const url = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//')
+        ? data.url
+        : '/member/kepatuhan';
     event.waitUntil(self.registration.showNotification(title, {
-        body: 'Buka portal untuk melihat detail.', icon: '/favicon.ico',
+        body,
+        icon: '/images/pwa/training-sme-192.png',
+        data: { url },
     }));
 });
 
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-    event.waitUntil(self.clients.openWindow('/member/kepatuhan'));
+    const target = event.notification.data?.url;
+    const url = typeof target === 'string' && target.startsWith('/') && !target.startsWith('//')
+        ? target
+        : '/member/kepatuhan';
+    event.waitUntil(self.clients.openWindow(url));
 });
 
 self.addEventListener('install', (event) => {

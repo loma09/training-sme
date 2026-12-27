@@ -119,7 +119,7 @@ class MemberTrainingController extends Controller
         if ($batch->post_test_by_module) {
             $results = $assignment->moduleResults($batch);
             $nextModuleId = $results->search(fn (array $result): bool => $result['status'] !== 'passed');
-            if ($nextModuleId === false || $results->get($nextModuleId)['attempts'] >= TrainingAttempt::ATTEMPT_LIMIT) {
+            if ($nextModuleId === false || $results->get($nextModuleId)['attempts'] >= $assignment->attemptLimit($nextModuleId)) {
                 return null;
             }
 
@@ -308,7 +308,8 @@ class MemberTrainingController extends Controller
             $this->ensureModuleUnlocked($locks, $module?->id);
         }
         $blocked = $module !== null && isset($locks[$module->id]);
-        $remaining = $blocked ? 0 : max(0, TrainingAttempt::ATTEMPT_LIMIT - $attempts->count());
+        $attemptLimit = $assignment->attemptLimit($module?->id);
+        $remaining = $blocked ? 0 : max(0, $attemptLimit - $attempts->count());
         $passed = $latest && $latest->score >= $batch->pass_score;
         $deadlinePassed = ! $passed && $assignment->postTestDeadlinePassed($batch);
         $briefing = $passed || $deadlinePassed || ! $remaining ? null : $assignment->briefingRequirement($batch);
@@ -347,7 +348,7 @@ class MemberTrainingController extends Controller
             'deadlinePassed' => $deadlinePassed,
             'postTestDue' => $this->postTestDueLabel($assignment, $batch),
             'passScore' => $batch->pass_score,
-            'attemptLimit' => TrainingAttempt::ATTEMPT_LIMIT,
+            'attemptLimit' => $attemptLimit,
             'questions' => $questions->map->only('id', 'prompt', 'choices'),
             'quizRevision' => $this->quizRevision($questions),
         ]);
@@ -383,7 +384,7 @@ class MemberTrainingController extends Controller
 
             $this->ensureModuleUnlocked($this->moduleLocks($assignment, $batch), $module?->id);
             $latest = $attempts->first();
-            abort_if($attempts->count() >= TrainingAttempt::ATTEMPT_LIMIT || ($latest && $latest->score >= $batch->pass_score),
+            abort_if($attempts->count() >= $assignment->attemptLimit($module?->id) || ($latest && $latest->score >= $batch->pass_score),
                 409, 'Post-test ini sudah ditutup.');
 
             abort_if($assignment->briefingRequirement($batch) !== null, 403, 'Ikuti sosialisasi sebelum mengerjakan tes.');

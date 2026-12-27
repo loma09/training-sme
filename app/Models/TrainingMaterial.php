@@ -23,6 +23,11 @@ class TrainingMaterial extends Model
 
     public const REJECTED = 'rejected';
 
+    public function trainingBatch(): BelongsTo
+    {
+        return $this->belongsTo(TrainingBatch::class);
+    }
+
     public function trainingModule(): BelongsTo
     {
         return $this->belongsTo(TrainingModule::class);

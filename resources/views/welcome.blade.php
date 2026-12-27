@@ -449,7 +449,7 @@
                     </div>
                     <h3 class="mt-5 text-lg font-semibold tracking-[-0.02em] text-ink">3. Kerjakan post-test</h3>
                     <p class="mt-2 text-pretty text-sm leading-relaxed text-slate-600">
-                        Post-test terbuka setelah semua materi modul selesai dibaca. Lulus post-test untuk membuka modul berikutnya.
+                        Selesaikan bacaan dan ikuti sosialisasi jika diwajibkan. Lulus post-test untuk membuka modul berikutnya.
                     </p>
                 </li>
             </ol>
@@ -466,7 +466,8 @@
                         'Bagaimana cara masuk ke portal?' => 'Klik Masuk, lalu gunakan email dan kata sandi akun karyawan Anda.',
                         'Bagaimana kalau saya lupa kata sandi?' => 'Gunakan Lupa kata sandi? dan masukkan email yang terdaftar. Ikuti tautan pemulihan yang dikirim ke email Anda.',
                         'Kapan saya bisa mulai pelatihan?' => 'Buka Training Saya untuk melihat penugasan dan tanggal mulai. Materi dapat dibuka setelah jadwal mulai dan materi disetujui HR.',
-                        'Mengapa post-test atau modul berikutnya terkunci?' => 'Selesaikan semua materi dalam modul untuk membuka post-test. Modul berikutnya terbuka setelah Anda lulus post-test modul sebelumnya.',
+                        'Mengapa post-test atau modul berikutnya terkunci?' => 'Baca semua materi dan tandai selesai. Jika sosialisasi diwajibkan, pastikan kehadiran Anda sudah tercatat. Lulus post-test modul saat ini untuk membuka modul berikutnya.',
+                        'Bagaimana cara mengikuti tes ulang?' => 'Jika sosialisasi diwajibkan, ikuti sesi ulang dengan SME dan catat kehadiran sebelum mencoba lagi. Hubungi HR jika kesempatan tes habis atau tenggat sudah lewat.',
                     ] as $question => $answer)
                         <details class="group">
                             <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 text-sm font-semibold text-ink hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-otsuka-vibrant [&::-webkit-details-marker]:hidden">

@@ -13,15 +13,29 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable(['sme_id', 'member_id'])]
 class TrainingAssignment extends Model
 {
     use SoftDeletes;
 
+    protected $attributes = ['extra_attempts' => 0];
+
     protected function casts(): array
     {
-        return ['post_test_extended_until' => 'immutable_date'];
+        return [
+            'post_test_extended_until' => 'immutable_date',
+            'extra_attempts' => 'integer',
+            'module_extra_attempts' => 'array',
+        ];
+    }
+
+    public function attemptLimit(?int $moduleId = null): int
+    {
+        $extra = $moduleId === null ? $this->extra_attempts : ($this->module_extra_attempts[$moduleId] ?? 0);
+
+        return TrainingAttempt::ATTEMPT_LIMIT + max(0, (int) $extra);
     }
 
     public function trainingBatch(): BelongsTo
@@ -79,22 +93,67 @@ class TrainingAssignment extends Model
 
     public function canExtendPostTest(TrainingBatch $batch): bool
     {
-        if ($batch->post_test_due_on === null) {
+        if (! $batch->post_test_due_on || $this->postTestStatus($batch) === 'passed') {
             return false;
         }
 
+        return ! $this->attemptsExhausted($batch) || $this->extra_attempts < 10;
+    }
+
+    public function pendingModuleId(TrainingBatch $batch): ?int
+    {
+        if (! $batch->post_test_by_module) {
+            return null;
+        }
+        $id = $this->moduleResults($batch)->search(fn (array $result): bool => $result['status'] !== 'passed');
+
+        return $id === false ? null : $id;
+    }
+
+    public function attemptsExhausted(TrainingBatch $batch): bool
+    {
         if ($batch->post_test_by_module) {
-            return $this->moduleResults($batch)->contains(fn (array $module): bool => $module['status'] !== 'passed'
-                && $module['attempts'] < TrainingAttempt::ATTEMPT_LIMIT);
+            $id = $this->pendingModuleId($batch);
+
+            return $id !== null && $this->moduleAttempts->where('training_module_id', $id)->count() >= $this->attemptLimit($id);
         }
 
-        $latest = $this->latestAttempt;
+        return $this->latestAttempt && $this->latestAttempt->score < $batch->pass_score
+            && $this->latestAttempt->number >= $this->attemptLimit();
+    }
 
-        return $latest === null || ($latest->score < $batch->pass_score && $latest->number < TrainingAttempt::ATTEMPT_LIMIT);
+    public function canGrantExtraAttempt(TrainingBatch $batch): bool
+    {
+        return $this->extra_attempts < 10 && ! $this->postTestDeadlinePassed($batch) && $this->attemptsExhausted($batch);
+    }
+
+    public function grantExtraAttempt(TrainingBatch $batch, string $reason): void
+    {
+        if (! $this->canGrantExtraAttempt($batch)) {
+            throw ValidationException::withMessages(['extra_attempt_reason' => 'Periksa tenggat dan sisa kesempatan tes peserta.']);
+        }
+        $id = $this->pendingModuleId($batch);
+        if ($id !== null) {
+            $extra = $this->module_extra_attempts ?? [];
+            $extra[$id] = ($extra[$id] ?? 0) + 1;
+            $this->module_extra_attempts = $extra;
+        }
+        $this->extra_attempts++;
+        $this->extra_attempt_reason = trim($reason);
+        $this->save();
+    }
+
+    /** @param list<int> $assignmentIds */
+    public static function briefingRecords(array $assignmentIds): Collection
+    {
+        return DB::table('briefing_members as m')->join('briefings as b', 'b.id', '=', 'm.briefing_id')
+            ->whereIn('m.training_assignment_id', $assignmentIds)->whereNull('b.cancelled_at')
+            ->orderByDesc('b.id')->get(['m.training_assignment_id', 'm.after_attempt_id', 'b.sme_id', 'b.starts_at', 'b.ends_at', 'b.location', 'm.attendance'])
+            ->groupBy('training_assignment_id');
     }
 
     /** One initial attendance per batch. Each subsequent failure requires a new attendance tied to that failed submission. */
-    public function briefingRequirement(TrainingBatch $batch): ?array
+    public function briefingRequirement(TrainingBatch $batch, ?Collection $records = null): ?array
     {
         if (! $batch->requires_attendance || $this->postTestStatus($batch) === 'passed') {
             return null;
@@ -104,12 +163,11 @@ class TrainingAssignment extends Model
             return null;
         }
         $count = $batch->post_test_by_module ? $this->moduleAttempts->where('training_module_id', $latest?->training_module_id)->count() : ($latest?->number ?? 0);
-        if ($count >= TrainingAttempt::ATTEMPT_LIMIT) {
+        if ($count >= $this->attemptLimit($latest?->training_module_id)) {
             return null;
         }
-        $records = DB::table('briefing_members as m')->join('briefings as b', 'b.id', '=', 'm.briefing_id')
-            ->where('m.training_assignment_id', $this->id)->where('m.after_attempt_id', $latest?->id)->whereNull('b.cancelled_at')
-            ->orderByDesc('b.id')->get(['b.sme_id', 'b.starts_at', 'b.ends_at', 'b.location', 'm.attendance']);
+        $records ??= self::briefingRecords([$this->id])->get($this->id, collect());
+        $records = $records->where('after_attempt_id', $latest?->id);
         if ($records->contains('attendance', 'present')) {
             return null;
         }

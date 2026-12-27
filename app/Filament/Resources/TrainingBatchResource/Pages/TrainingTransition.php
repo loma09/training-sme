@@ -37,6 +37,11 @@ class TrainingTransition extends ManageRelatedRecords
         return 'Data transisi — '.$this->getRecord()->title;
     }
 
+    public function getSubheading(): ?string
+    {
+        return 'Arsip absensi dan nilai dari Excel masa peralihan. Disimpan terpisah dari post-test online dan tidak memicu evaluasi perilaku 3 bulan di Kepatuhan & evaluasi.';
+    }
+
     protected function getHeaderActions(): array
     {
         return [

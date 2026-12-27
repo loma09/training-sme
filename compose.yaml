@@ -1,6 +1,7 @@
 services:
   app:
     build: .
+    image: "${COMPOSE_PROJECT_NAME:-training-sme}-app"
     restart: unless-stopped
     ports:
       - "${DOCKER_APP_BIND:-127.0.0.1}:${DOCKER_APP_PORT:-8018}:80"
@@ -40,15 +41,29 @@ services:
       db:
         condition: service_healthy
 
+  worker:
+    image: "${COMPOSE_PROJECT_NAME:-training-sme}-app"
+    restart: unless-stopped
+    user: www-data
+    command: ["php", "artisan", "queue:work", "database", "--queue=training", "--sleep=2", "--timeout=60", "--tries=4"]
+    stop_grace_period: 70s
+    environment: *training_environment
+    depends_on:
+      app:
+        condition: service_started
+      db:
+        condition: service_healthy
+
   scheduler:
     image: "${COMPOSE_PROJECT_NAME:-training-sme}-app"
-    profiles: ["scheduler"]
     restart: unless-stopped
     user: www-data
     command: ["php", "artisan", "schedule:work"]
     environment: *training_environment
     volumes: *training_storage
     depends_on:
+      app:
+        condition: service_started
       db:
         condition: service_healthy
 

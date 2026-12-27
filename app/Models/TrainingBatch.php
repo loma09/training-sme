@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TrainingRole;
 use App\Notifications\TrainingAssignedNotification;
+use App\Services\TrainingFollowUp;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -72,6 +73,30 @@ class TrainingBatch extends Model
     public function questions(): HasMany
     {
         return $this->hasMany(TrainingQuestion::class)->orderBy('position');
+    }
+
+    public function cancelUpcomingBriefings(): void
+    {
+        $sessions = DB::table('briefings')->where('training_batch_id', $this->id)
+            ->whereNull('cancelled_at')->where('ends_at', '>', now(self::POST_TEST_TIMEZONE))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('briefing_members')
+                ->whereColumn('briefing_id', 'briefings.id')->whereNotNull('attendance'))
+            ->lockForUpdate()->pluck('id');
+        if ($sessions->isEmpty()) {
+            return;
+        }
+        DB::table('briefings')->whereIn('id', $sessions)->update(['cancelled_at' => now(), 'updated_at' => now()]);
+        foreach ($sessions as $id) {
+            TrainingFollowUp::audit('Briefing', $id, 'cancelled', ['reason' => 'Batch diarsipkan']);
+        }
+
+        DB::afterCommit(function () use ($sessions) {
+            $invited = DB::table('briefing_members')->whereIn('briefing_id', $sessions)->select('training_assignment_id');
+            foreach ($this->assignments()->whereIn('id', $invited)->with('member')->lazyById(100) as $assignment) {
+                TrainingFollowUp::notice($assignment->member, 'Sosialisasi dibatalkan',
+                    $this->title.' telah diarsipkan. Jadwal sosialisasi dibatalkan.', route('member.index', absolute: false));
+            }
+        });
     }
 
     public function canDeleteDraft(): bool

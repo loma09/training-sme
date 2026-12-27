@@ -2,7 +2,7 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\Pages\PhaseStatus;
+use App\Filament\Pages\Dashboard;
 use App\Filament\Resources\DepartmentResource;
 use App\Filament\Resources\PositionResource;
 use App\Filament\Resources\TeamResource;
@@ -10,9 +10,11 @@ use App\Filament\Resources\TrainingAuditEntryResource;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Filament\Resources\TrainingCategoryResource;
 use App\Filament\Resources\UserResource;
-use App\Filament\Widgets\PhaseOneStatsOverview;
+use App\Filament\Widgets\ActionQueueWidget;
+use App\Filament\Widgets\DepartmentComplianceChart;
+use App\Filament\Widgets\RecentBatchesWidget;
+use App\Filament\Widgets\TrainingOverviewWidget;
 use Filament\Navigation\NavigationItem;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\Support\Icons\Heroicon;
 
@@ -29,8 +31,13 @@ class WorkspacePanelProvider extends TrainingPanelProvider
                     ->icon(Heroicon::OutlinedBookOpen)
                     ->sort(-10),
             ])
-            ->pages([Dashboard::class, PhaseStatus::class])
-            ->widgets([PhaseOneStatsOverview::class])
+            ->pages([Dashboard::class])
+            ->widgets([
+                TrainingOverviewWidget::class,
+                DepartmentComplianceChart::class,
+                ActionQueueWidget::class,
+                RecentBatchesWidget::class,
+            ])
             ->resources([
                 TrainingBatchResource::class,
                 UserResource::class,

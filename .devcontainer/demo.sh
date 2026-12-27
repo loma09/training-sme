@@ -49,7 +49,7 @@ check_env
 compose=(docker compose -p training-sme-codespaces --env-file "$env_file")
 "${compose[@]}" up -d --wait app db
 "${compose[@]}" exec -T --user www-data app php artisan migrate --force
-"${compose[@]}" --profile scheduler up -d --wait scheduler
+"${compose[@]}" up -d --wait scheduler worker
 for seeder in DemoUserSeeder DemoTrainingSeeder DemoK3TrainingSeeder; do
     "${compose[@]}" exec -T --user www-data app php artisan db:seed --class="$seeder" --force
 done

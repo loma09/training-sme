@@ -6,6 +6,7 @@ use App\Enums\TrainingRole;
 use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingAssignment;
 use App\Models\TrainingBatch;
+use App\Services\TrainingFollowUp;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
@@ -81,13 +82,14 @@ class TrainingResults extends ManageRelatedRecords
                         ->map(fn (array $module): string => $module['name'].': '.($module['score'] === null
                             ? 'Belum tes' : $module['score'].'/100'))->values()->all())
                     ->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('Belum ada modul'),
-                TextColumn::make('attempts_count')->label('Percobaan')->sortable(),
+                TextColumn::make('attempts_count')->label('Percobaan')->sortable()
+                    ->description(fn (TrainingAssignment $record): ?string => $record->extra_attempts > 0 ? "+{$record->extra_attempts} tambahan HR" : null),
                 TextColumn::make('last_test_at')->label('Tes terakhir')
                     ->state(fn (TrainingAssignment $record) => $this->getRecord()->post_test_by_module
                         ? $record->moduleAttempts->first()?->created_at : $record->latestAttempt?->created_at)
                     ->dateTime('d M Y, H:i')->timezone('Asia/Jakarta')->placeholder('—'),
             ])
-            ->recordActions([$this->extendDeadlineAction(), $this->attemptHistoryAction()])
+            ->recordActions([$this->grantExtraAttemptAction(), $this->extendDeadlineAction(), $this->attemptHistoryAction()])
             ->filters([
                 SelectFilter::make('test_status')
                     ->label('Status post-test')
@@ -127,6 +129,46 @@ class TrainingResults extends ManageRelatedRecords
             ]);
     }
 
+    private function grantExtraAttemptAction(): Action
+    {
+        return Action::make('grantExtraAttempt')
+            ->label('Tambah kesempatan tes')
+            ->color('warning')
+            ->authorize(fn (): bool => Gate::allows('update', $this->getRecord()))
+            ->visible(fn (TrainingAssignment $record): bool => $record->canGrantExtraAttempt($this->getRecord()))
+            ->schema([
+                Textarea::make('extra_attempt_reason')
+                    ->label('Alasan penambahan kesempatan')
+                    ->required()
+                    ->maxLength(1000)
+                    ->helperText('Peserta mendapat satu kesempatan tambahan hanya untuk tes yang sedang terkunci. Jika batch mewajibkan sosialisasi, peserta perlu dijadwalkan hadir ulang terlebih dahulu.'),
+            ])
+            ->action(function (array $data, TrainingAssignment $record): void {
+                Gate::authorize('update', $this->getRecord());
+
+                DB::transaction(function () use ($data, $record): void {
+                    $batch = TrainingBatch::query()->lockForUpdate()->findOrFail($this->getRecord()->id);
+                    Gate::authorize('update', $batch);
+                    $assignment = $batch->assignments()->with(['member', 'latestAttempt', 'moduleAttempts'])->lockForUpdate()->findOrFail($record->id);
+                    $assignment->grantExtraAttempt($batch, $data['extra_attempt_reason']);
+
+                    DB::afterCommit(function () use ($assignment, $batch): void {
+                        $extraNote = $batch->requires_attendance
+                            ? ' Ikuti sesi sosialisasi ulang dari SME sebelum mengerjakan tes.'
+                            : '';
+                        TrainingFollowUp::notice(
+                            $assignment->member,
+                            'Kesempatan post-test tambahan',
+                            "HR memberikan 1 kesempatan post-test tambahan untuk {$batch->title}.{$extraNote} ".route('member.materials', $batch),
+                            route('member.materials', $batch, absolute: false),
+                        );
+                    });
+                });
+
+                Notification::make()->success()->title('Kesempatan post-test tambahan diberikan')->send();
+            });
+    }
+
     private function extendDeadlineAction(): Action
     {
         return Action::make('extendDeadline')
@@ -141,7 +183,7 @@ class TrainingResults extends ManageRelatedRecords
                         today(TrainingBatch::POST_TEST_TIMEZONE)->toDateString(),
                         $record->postTestDueOn($this->getRecord())?->addDay()->toDateString() ?? '',
                     ))
-                    ->helperText('Berlaku hingga akhir tanggal ini (WIB).'),
+                    ->helperText('Berlaku hingga akhir tanggal ini (WIB). Jika jatah tes habis, pilih Tambah kesempatan tes setelah memperpanjang tenggat.'),
                 Textarea::make('post_test_extension_reason')->label('Alasan')->required()->maxLength(1000),
             ])
             ->action(function (array $data, TrainingAssignment $record): void {

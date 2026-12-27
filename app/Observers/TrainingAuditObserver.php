@@ -28,7 +28,7 @@ class TrainingAuditObserver
         Team::class => ['name', 'department_id'],
         TrainingCategory::class => ['name'],
         TrainingBatch::class => ['title', 'scheduled_on', 'post_test_due_on', 'description', 'training_category_id', 'trainer', 'location', 'post_test_by_module', 'archived_at', 'pass_score', 'requires_attendance'],
-        TrainingAssignment::class => ['training_batch_id', 'sme_id', 'member_id', 'deleted_at', 'post_test_extended_until', 'post_test_extension_reason'],
+        TrainingAssignment::class => ['training_batch_id', 'sme_id', 'member_id', 'deleted_at', 'post_test_extended_until', 'post_test_extension_reason', 'extra_attempts', 'module_extra_attempts', 'extra_attempt_reason'],
         SmeTrainingSession::class => ['training_batch_id', 'sme_id', 'previous_session_id', 'number', 'scheduled_on', 'status', 'reason', 'recorded_by_id', 'recorded_at'],
         TrainingModule::class => ['training_batch_id', 'title', 'position', 'authored_by_id'],
         TrainingMaterial::class => ['training_batch_id', 'training_module_id', 'version', 'title', 'status', 'submitted_by_id', 'reviewed_by_id', 'review_note'],

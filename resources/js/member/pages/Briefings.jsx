@@ -34,16 +34,25 @@ function Session({ session, url }) {
     </section>;
 }
 
-export default function Briefings({ title, url, sessions, eligible, canEdit, isSme }) {
+export default function Briefings({ title, url, backHref, sessions, eligible, canEdit, hasApprovedMaterials = true, isSme }) {
     const form = useForm({ start: '', minutes: 60, location: '', members: [] });
     function toggle(id) {
         form.setData('members', form.data.members.includes(id) ? form.data.members.filter(i => i !== id) : [...form.data.members, id]);
     }
     return <Shell title="Sosialisasi" className="workflow">
+        {backHref && (
+            <a href={backHref} className="crumb">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                </svg>
+                Kembali ke Batch Training
+            </a>
+        )}
         <h1>Sosialisasi peserta</h1>
-        <p>{title}</p>
+        <p className="workflow-subtitle">{title}</p>
         {isSme && !canEdit && <p className="schedule-notice">HR perlu mencatat kehadiran Anda sebelum sesi dapat dijadwalkan.</p>}
-        {canEdit && (eligible.length ? <form className="ledger" onSubmit={e => {
+        {canEdit && !hasApprovedMaterials && <p className="schedule-notice">Unggah dan tunggu persetujuan HR pada minimal satu materi sebelum menjadwalkan sesi sosialisasi.</p>}
+        {canEdit && hasApprovedMaterials && (eligible.length ? <form className="ledger" onSubmit={e => {
             e.preventDefault();
             form.post(url, { onSuccess: () => form.reset() });
         }}>
