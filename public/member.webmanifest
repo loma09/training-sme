@@ -1,10 +1,10 @@
 {
-    "id": "/member",
+    "id": "/",
     "name": "Training SME Otsuka",
     "short_name": "Training SME",
     "lang": "id",
-    "start_url": "/member",
-    "scope": "/member",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
     "background_color": "#f3f6fb",
     "theme_color": "#f3f6fb",

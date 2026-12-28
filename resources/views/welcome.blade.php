@@ -555,6 +555,10 @@
 
             reveals.forEach((el) => observer.observe(el));
         })();
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/member-sw.js', { scope: '/' }).catch(() => {});
+        }
     </script>
 </body>
 </html>
