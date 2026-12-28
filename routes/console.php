@@ -39,6 +39,7 @@ Artisan::command('training:reset-2fa {email} {--reason=Pemulihan akun melalui ko
         $locked = User::query()->lockForUpdate()->findOrFail($user->id);
         $locked->two_factor_secret = null;
         $locked->two_factor_counter = null;
+        $locked->two_factor_recovery_codes = null;
         $locked->save();
 
         if (config('session.driver') === 'database') {

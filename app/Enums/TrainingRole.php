@@ -20,6 +20,11 @@ enum TrainingRole: string
         return [...self::learnerRoles(), self::Manager];
     }
 
+    public function canManageTwoFactor(): bool
+    {
+        return in_array($this, [self::SuperAdmin, self::HrAdmin, self::Sme], true);
+    }
+
     public function canManageTraining(): bool
     {
         return in_array($this, [self::HrAdmin, self::Sme], true);

@@ -193,17 +193,17 @@ class UserResource extends Resource
                 ->getTitleFromRecordUsing(fn (User $record): string => $record->department?->name ?? 'Tanpa departemen')
                 ->titlePrefixedWithLabel(false)->collapsible())
             ->columns([
-                TextColumn::make('name')->label('Nama')->description(fn (User $record): ?string => $record->email)
+                TextColumn::make('name')->label('Nama')->toggleable()->description(fn (User $record): ?string => $record->email)
                     ->searchable(['name', 'email'])->sortable(),
-                TextColumn::make('employee_number')->label('NIK')->searchable()->placeholder('—'),
-                TextColumn::make('role')->label('Peran')->badge()->placeholder('—')
+                TextColumn::make('employee_number')->label('NIK')->toggleable()->searchable()->placeholder('—'),
+                TextColumn::make('role')->label('Peran')->toggleable()->badge()->placeholder('—')
                     ->state(fn (User $record): ?string => $record->hasLoginAccount() ? $record->role->label() : null),
-                TextColumn::make('department.name')->label('Departemen')->placeholder('—'),
-                TextColumn::make('position.name')->label('Jabatan')->placeholder('Belum diisi'),
-                TextColumn::make('team.name')->label('Tim')->placeholder('—'),
-                TextColumn::make('manager.name')->label('Atasan')->placeholder('—'),
+                TextColumn::make('department.name')->label('Departemen')->toggleable()->placeholder('—'),
+                TextColumn::make('position.name')->label('Jabatan')->toggleable()->placeholder('Belum diisi'),
+                TextColumn::make('team.name')->label('Tim')->toggleable()->placeholder('—'),
+                TextColumn::make('manager.name')->label('Atasan')->toggleable()->placeholder('—'),
                 TextColumn::make('whatsapp_number')->label('WhatsApp')->placeholder('—')->toggleable(),
-                TextColumn::make('account_status')->label('Status akun')
+                TextColumn::make('account_status')->label('Status akun')->toggleable()
                     ->state(fn (User $record): string => ! $record->hasLoginAccount()
                         ? ($record->deactivated_at === null ? 'Tanpa akun' : 'Diarsipkan')
                         : ($record->deactivated_at === null ? 'Aktif' : 'Nonaktif').($record->two_factor_secret ? ' · 2FA' : '')),
@@ -286,6 +286,7 @@ class UserResource extends Resource
 
                             $employee->two_factor_secret = null;
                             $employee->two_factor_counter = null;
+                            $employee->two_factor_recovery_codes = null;
                             $employee->save();
 
                             if (config('session.driver') === 'database') {

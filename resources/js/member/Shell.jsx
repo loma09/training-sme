@@ -38,6 +38,9 @@ export default function Shell({ title, children, className = '', home = '/member
                             {homeLabel}
                         </Link>}
                         {['member', 'manager'].includes(portalRole) && <>
+                            <Link href="/member/akun" className="nav-pill" aria-current={url.startsWith('/member/akun') ? 'page' : undefined}>
+                                Akun Saya
+                            </Link>
                             <Link href="/member/kepatuhan" className="nav-pill" aria-current={url.startsWith('/member/kepatuhan') ? 'page' : undefined}>
                                 Kepatuhan & evaluasi
                             </Link>

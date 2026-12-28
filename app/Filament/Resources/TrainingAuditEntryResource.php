@@ -69,6 +69,8 @@ class TrainingAuditEntryResource extends Resource
                 '2fa_enabled' => '2FA diaktifkan',
                 '2fa_disabled' => '2FA dinonaktifkan',
                 '2fa_reset' => '2FA direset admin',
+                '2fa_recovery_used' => 'Kode pemulihan 2FA dipakai',
+                '2fa_recovery_regenerated' => 'Kode pemulihan 2FA dibuat ulang',
                 default => $state,
             }),
         ])->recordActions([

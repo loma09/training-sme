@@ -300,7 +300,7 @@ class TrainingPhaseOneTest extends TestCase
         $member = $this->employee(TrainingRole::Member);
         $member->update(['department_id' => $department->id]);
 
-        $batch = TrainingBatch::create(['title' => 'GMP Steril', 'scheduled_on' => today()]);
+        $batch = TrainingBatch::create(['title' => 'GMP Steril', 'scheduled_on' => today(TrainingBatch::POST_TEST_TIMEZONE)]);
         $batch->syncAssignments([['sme_id' => $sme->id, 'member_id' => $member->id]]);
         $batch->materials()->create([
             'title' => 'Panduan Sterilisasi',
@@ -316,6 +316,7 @@ class TrainingPhaseOneTest extends TestCase
         $this->get('/member/kelola')
             ->assertOk()
             ->assertSee('Ringkasan operasional training')
+            ->assertSee('1 penugasan · 0 terjadwal')
             ->assertSee('Progres pelatihan per departemen')
             ->assertSee('Perlu tindakan')
             ->assertSee('Panduan Sterilisasi')
@@ -326,6 +327,7 @@ class TrainingPhaseOneTest extends TestCase
         $this->get('/member/kelola')
             ->assertOk()
             ->assertSee('Ringkasan pendampingan Anda')
+            ->assertSee('1 penugasan · 0 terjadwal')
             ->assertSee('Progres peserta per batch')
             ->assertSee('GMP Steril');
         $this->get('/member/kelola/status-fase')->assertNotFound();

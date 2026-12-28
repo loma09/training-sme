@@ -1,34 +1,41 @@
 <x-filament-widgets::widget>
-    <div class="tsme-queue">
-        <div class="tsme-queue-head">
-            <div>
-                <h3 class="tsme-queue-title">{{ $heading }}</h3>
-                <p class="tsme-queue-sub">{{ $subheading }}</p>
-            </div>
-            @if ($totalCount > 0)
-                <span class="tsme-queue-count">{{ $totalCount }}</span>
-            @endif
-        </div>
-
-        @if (empty($items))
-            <div class="tsme-queue-empty">
-                <p class="tsme-queue-empty-title">Semua antrean bersih</p>
-                <p class="tsme-queue-empty-text">Tidak ada persetujuan materi, eskalasi, atau evaluasi mendesak saat ini.</p>
+    <section class="dash-panel dash-queue">
+        <h2>{{ $heading }}</h2>
+        @if ($upcoming->isNotEmpty())
+            <ul>
+                @foreach ($upcoming as $batch)
+                    <li>
+                        <a href="{{ \App\Filament\Resources\TrainingBatchResource::getUrl('view', ['record' => $batch]) }}" class="dash-task">
+                            <time datetime="{{ $batch->scheduled_on->toDateString() }}">
+                                {{ $batch->scheduled_on->locale('id')->translatedFormat('l, j F Y') }}
+                            </time>
+                            <strong>{{ $batch->title }}</strong>
+                            @if (filled($batch->location))
+                                <small>{{ $batch->location }}</small>
+                            @endif
+                            <x-heroicon-m-chevron-right aria-hidden="true" />
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        @elseif (empty($items))
+            <div class="dash-clear">
+                <x-heroicon-o-check-circle aria-hidden="true" />
+                <p>Tidak ada tindakan tertunda.</p>
             </div>
         @else
-            <ul class="tsme-queue-list">
+            <ul>
                 @foreach ($items as $item)
                     <li>
-                        <a href="{{ $item['href'] }}" class="tsme-queue-item">
-                            <div class="tsme-queue-body">
-                                <span class="tsme-queue-item-title">{{ $item['title'] }}</span>
-                                <span class="tsme-queue-item-meta">{{ $item['meta'] }}</span>
-                            </div>
-                            <span class="tsme-queue-badge is-{{ $item['tone'] }}">{{ $item['badge'] }}</span>
+                        <a href="{{ $item['href'] }}" class="dash-task is-{{ $item['tone'] }}">
+                            <span>{{ $item['badge'] }}</span>
+                            <strong>{{ $item['title'] }}</strong>
+                            <small>{{ $item['meta'] }}</small>
+                            <x-heroicon-m-chevron-right aria-hidden="true" />
                         </a>
                     </li>
                 @endforeach
             </ul>
         @endif
-    </div>
+    </section>
 </x-filament-widgets::widget>

@@ -2,6 +2,7 @@
 
 use App\Enums\TrainingRole;
 use App\Filament\Pages\TrainingBackups;
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ComplianceController;
 use App\Http\Controllers\EmployeeImportTemplateController;
 use App\Http\Controllers\MemberLoginController;
@@ -54,8 +55,11 @@ Route::prefix('member')->name('member.recovery.')->middleware(MemberInertia::cla
 });
 
 Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'auth:web', 'auth.session', EnsureActiveTrainingAccount::class])->group(function (): void {
+    Route::get('/akun', [AccountController::class, 'show'])->name('account');
+    Route::patch('/akun', [AccountController::class, 'update'])->middleware('throttle:12,1,account:')->name('account.update');
     Route::get('/keamanan', [TwoFactorController::class, 'show'])->name('two-factor');
     Route::post('/keamanan', [TwoFactorController::class, 'save'])->middleware('throttle:6,1,otp:')->name('two-factor.save');
+    Route::post('/keamanan/kode-pemulihan', [TwoFactorController::class, 'regenerateRecoveryCodes'])->middleware('throttle:6,1,otp:')->name('two-factor.recovery');
     Route::get('/kepatuhan', [ComplianceController::class, 'index'])->name('compliance');
     Route::get('/kepatuhan/{format}', [ComplianceController::class, 'export'])->whereIn('format', ['xlsx', 'pdf'])->name('compliance.export');
     Route::post('/evaluasi/{review}', [ComplianceController::class, 'complete'])->whereNumber('review')->name('review');

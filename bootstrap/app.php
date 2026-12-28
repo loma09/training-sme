@@ -31,7 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
             $form = match ($request->route()?->getName()) {
                 'member.login' => to_route('login'),
-                'member.two-factor.save' => to_route('member.two-factor'),
+                'member.two-factor.save', 'member.two-factor.recovery' => to_route('member.two-factor'),
                 'member.password.store' => to_route('member.password.setup'),
                 'member.recovery.send' => to_route('member.recovery.request'),
                 'member.recovery.update' => str_starts_with(url()->previous(), url('/member/reset-kata-sandi').'/')

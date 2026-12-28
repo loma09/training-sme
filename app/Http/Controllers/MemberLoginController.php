@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\TrainingRole;
 use App\Models\User;
+use App\Services\TwoFactorRecoveryCodes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,19 +24,28 @@ class MemberLoginController extends Controller
         $guard = Auth::guard('web');
         $roles = [...TrainingRole::passwordSetupRoles(), TrainingRole::SuperAdmin];
         $needsCode = false;
-        if (! $guard->attemptWhen($credentials + ['role' => array_column($roles, 'value'), 'deactivated_at' => null], function (User $user) use ($request, &$needsCode): bool {
+        $usedRecovery = false;
+        if (! $guard->attemptWhen($credentials + ['role' => array_column($roles, 'value'), 'deactivated_at' => null], function (User $user) use ($request, &$needsCode, &$usedRecovery): bool {
             $needsCode = ! TwoFactorController::verify($user, $request->input('code'));
+            $usedRecovery = ! $needsCode && $user->two_factor_secret && TwoFactorRecoveryCodes::normalize($request->input('code')) !== null;
 
             return ! $needsCode;
         })) {
             if ($needsCode) {
-                throw ValidationException::withMessages(['code' => $request->filled('code') ? 'Kode salah atau sudah dipakai. Masukkan kode baru.' : 'Masukkan 6 digit dari Google Authenticator.']);
+                throw ValidationException::withMessages(['code' => $request->filled('code') ? 'Kode salah atau sudah dipakai. Periksa kembali kode Anda.' : 'Masukkan 6 digit dari Google Authenticator atau gunakan kode pemulihan.']);
             }
             throw ValidationException::withMessages(['email' => 'Email atau kata sandi tidak sesuai.']);
         }
 
         $request->session()->regenerate();
         $user = $guard->user();
+        if ($usedRecovery) {
+            $user->refresh();
+            $remaining = count($user->two_factor_recovery_codes ?? []);
+            $request->session()->flash('training_notice', $remaining === 0
+                ? 'Kode pemulihan terakhir sudah dipakai. Buat kode baru di Keamanan akun sekarang.'
+                : "Kode pemulihan dipakai. Sisa {$remaining} kode; buat kode baru di Keamanan akun.");
+        }
 
         if ($user->role === TrainingRole::SuperAdmin) {
             return Inertia::location(route('filament.admin.pages.dashboard'));

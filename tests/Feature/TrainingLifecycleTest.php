@@ -19,6 +19,7 @@ use App\Models\TrainingMaterial;
 use App\Models\User;
 use App\Services\TrainingFollowUp;
 use App\Services\TrainingPush;
+use App\Services\TwoFactorRecoveryCodes;
 use Base64Url\Base64Url;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
@@ -72,16 +73,53 @@ class TrainingLifecycleTest extends TestCase
         }
     }
 
+    public function test_account_only_updates_the_signed_in_employees_optional_contact(): void
+    {
+        $member = $this->employee(TrainingRole::Member);
+        $other = $this->employee(TrainingRole::Member);
+        $member->update(['manager_id' => $other->id, 'employee_number' => 'ID-040']);
+        $this->actingAs($member);
+        $this->get('/member/akun', $this->headers())
+            ->assertOk()
+            ->assertJsonPath('props.profile.manager', $other->name)
+            ->assertJsonPath('props.profile.employee_number', 'ID-040')
+            ->assertJsonPath('props.twoFactorEnabled', null)
+            ->assertJsonMissingPath('props.profile.password');
+
+        $this->from('/member/akun')->patch('/member/akun', [
+            'whatsapp_number' => '+628123456789',
+            'id' => $other->id,
+            'role' => TrainingRole::SuperAdmin->value,
+            'name' => 'Pengganti',
+            'employee_number' => 'ID-999',
+            'email' => 'test@example.org',
+            'manager_id' => null,
+        ])->assertRedirect('/member/akun');
+        $this->assertSame('+628123456789', $member->fresh()->whatsapp_number);
+        $this->assertSame($member->only(['role', 'name', 'email', 'manager_id', 'employee_number']),
+            $member->fresh()->only(['role', 'name', 'email', 'manager_id', 'employee_number']));
+        $this->assertSame($other->whatsapp_number, $other->fresh()->whatsapp_number);
+
+        $this->patch('/member/akun', ['whatsapp_number' => '123x'])->assertSessionHasErrors('whatsapp_number');
+        $this->assertSame('+628123456789', $member->fresh()->whatsapp_number);
+        $this->patch('/member/akun', ['whatsapp_number' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($member->fresh()->whatsapp_number);
+    }
+
     public function test_panel_workflow_pages_follow_the_logged_in_role(): void
     {
         foreach ([TrainingRole::SuperAdmin, TrainingRole::HrAdmin, TrainingRole::Sme] as $role) {
             $user = $this->employee($role);
             $prefix = $role === TrainingRole::SuperAdmin ? '/admin' : '/member/kelola';
             $this->actingAs($user);
-            foreach (['kepatuhan', 'notifikasi', 'keamanan'] as $slug) {
+            $this->get("$prefix/akun", $this->headers())->assertJsonPath('props.twoFactorEnabled', false)
+                ->assertJsonPath('props.profile.name', $user->name);
+            $this->from("$prefix/akun")->patch('/member/akun', ['whatsapp_number' => '081234567890'])->assertRedirect("$prefix/akun");
+            $this->assertSame('081234567890', $user->fresh()->whatsapp_number);
+            foreach (['kepatuhan', 'notifikasi', 'keamanan', 'akun'] as $slug) {
                 $this->get("/member/$slug")->assertRedirect("$prefix/$slug");
                 $this->get("$prefix/$slug")->assertOk()->assertSee('fi-sidebar')
-                    ->assertSee('Kepatuhan &amp; evaluasi', false)->assertSee('Notifikasi')->assertSee('Keamanan akun');
+                    ->assertSee('Kepatuhan &amp; evaluasi', false)->assertSee('Notifikasi')->assertSee('Akun Saya');
                 $this->get("$prefix/$slug", $this->headers())->assertOk()->assertJsonPath('props.insidePanel', true);
             }
         }
@@ -186,6 +224,85 @@ class TrainingLifecycleTest extends TestCase
         $this->assertNotNull(DB::table('behavior_reviews')->find($first->id)->completed_at);
     }
 
+    public function test_dashboard_counts_current_scores_and_deadline_extensions_only_for_visible_assignments(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        [$batch, $assignment, $member, $sme] = $this->course();
+        $today = today(TrainingBatch::POST_TEST_TIMEZONE);
+        $batch->update(['post_test_due_on' => $today->copy()->subDay()]);
+        $assignment->attempts()->create(['number' => 1, 'score' => 80, 'pass_score' => 70, 'answers' => []]);
+        $assignment->attempts()->create(['number' => 2, 'score' => 90, 'pass_score' => 85, 'answers' => []]);
+
+        $modular = TrainingBatch::create([
+            'title' => 'Tes modul', 'scheduled_on' => $today->copy()->subDays(2),
+            'post_test_by_module' => true, 'post_test_due_on' => $today->copy()->subDay(),
+        ]);
+        $one = $modular->modules()->create(['title' => 'Dasar', 'position' => 1]);
+        $two = $modular->modules()->create(['title' => 'Lanjutan', 'position' => 2]);
+        foreach (range(1, 4) as $n) {
+            $participant = $this->employee(TrainingRole::Member);
+            $item = $modular->assignments()->create(['member_id' => $participant->id, 'sme_id' => $sme->id]);
+            $item->attempts()->create(['training_module_id' => $one->id, 'number' => 1, 'score' => 100, 'answers' => []]);
+            if ($n === 1) {
+                $item->attempts()->create(['training_module_id' => $two->id, 'number' => 2, 'score' => 80, 'answers' => []]);
+            } elseif ($n === 2) {
+                $item->post_test_extended_until = $today;
+                $item->save();
+            } elseif ($n === 3) {
+                $item->attempts()->create(['training_module_id' => $one->id, 'number' => 2, 'score' => 90, 'answers' => []]);
+            } else {
+                $participant->forceFill(['deactivated_at' => now()])->save();
+            }
+        }
+
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        Livewire::test(DepartmentComplianceChart::class)->assertViewHas('rows', function (array $rows): bool {
+            $this->assertCount(1, $rows);
+            $this->assertSame([
+                'label' => 'Tanpa departemen', 'passed' => 2, 'progress' => 1,
+                'scheduled' => 0, 'overdue' => 1, 'total' => 4,
+            ], reset($rows));
+
+            return true;
+        });
+        $this->actingAs($this->employee(TrainingRole::Sme));
+        Livewire::test(DepartmentComplianceChart::class)->assertSee('Belum ada peserta');
+    }
+
+    public function test_dashboard_shows_the_three_nearest_visible_batches_only_when_the_queue_is_empty(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('workspace'));
+        $this->travelTo(now(TrainingBatch::POST_TEST_TIMEZONE)->setDate(2027, 1, 31)->startOfDay());
+        $sme = $this->employee(TrainingRole::Sme);
+        $member = $this->employee(TrainingRole::Member);
+        $today = today(TrainingBatch::POST_TEST_TIMEZONE);
+        $current = TrainingBatch::create(['title' => 'Mulai hari ini', 'scheduled_on' => $today]);
+        TrainingBatch::create(['title' => 'Batch arsip', 'scheduled_on' => $today->copy()->addDay()])
+            ->forceFill(['archived_at' => now()])->save();
+        TrainingBatch::create(['title' => 'Orientasi umum', 'scheduled_on' => $today->copy()->addDay()]);
+        foreach ([5, 3, 2, 4] as $day) {
+            $batch = TrainingBatch::create(['title' => 'Sesi '.$day, 'scheduled_on' => $today->copy()->addDays($day)]);
+            $batch->assignments()->create(['member_id' => $member->id, 'sme_id' => $sme->id]);
+        }
+
+        $this->actingAs($sme);
+        Livewire::test(ActionQueueWidget::class)
+            ->assertSeeInOrder(['Jadwal terdekat', '2 Februari 2027', 'Sesi 2', 'Sesi 3', 'Sesi 4'])
+            ->assertDontSee('Orientasi umum')->assertDontSee('Sesi 5');
+
+        $this->actingAs($this->employee(TrainingRole::HrAdmin));
+        Livewire::test(ActionQueueWidget::class)
+            ->assertSeeInOrder(['Orientasi umum', 'Sesi 2', 'Sesi 3'])
+            ->assertDontSee('Mulai hari ini')->assertDontSee('Batch arsip')->assertDontSee('Sesi 4');
+
+        $current->materials()->create([
+            'submitted_by_id' => $sme->id, 'title' => 'Panduan kerja', 'position' => 1,
+            'pdf_path' => 'test.pdf', 'version' => 1, 'status' => TrainingMaterial::PENDING,
+        ]);
+        Livewire::test(ActionQueueWidget::class)
+            ->assertSee('Panduan kerja')->assertDontSee('Jadwal terdekat')->assertDontSee('Orientasi umum');
+    }
+
     public function test_dashboard_separates_similar_titles_and_shows_the_fifth_batch_waiting_for_sme(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('workspace'));
@@ -204,12 +321,16 @@ class TrainingLifecycleTest extends TestCase
         }
         $this->actingAs($sme);
         Livewire::test(ActionQueueWidget::class)->assertSee($prefix.'5')->assertSee('1 peserta menunggu');
-        $widget = Livewire::test(DepartmentComplianceChart::class)->instance();
-        $chart = (new \ReflectionMethod($widget, 'getCachedData'))->invoke($widget);
-        $this->assertCount(5, array_unique($chart['labels']));
-        $datasets = collect($chart['datasets'])->pluck('data', 'label');
-        $this->assertSame(1, array_sum($datasets['Terjadwal']));
-        $this->assertSame(0, array_sum($datasets['Dalam proses']));
+        Livewire::test(DepartmentComplianceChart::class)
+            ->assertSee($prefix.'5')
+            ->assertViewHas('rows', function (array $rows): bool {
+                $this->assertCount(5, array_unique(array_column($rows, 'label')));
+                $this->assertSame(4, array_sum(array_column($rows, 'passed')));
+                $this->assertSame(1, array_sum(array_column($rows, 'scheduled')));
+                $this->assertSame(0, array_sum(array_column($rows, 'progress')));
+
+                return true;
+            });
     }
 
     public function test_team_and_category_filters_intersect_and_respect_the_viewers_roster(): void
@@ -471,8 +592,10 @@ class TrainingLifecycleTest extends TestCase
         $hr = $this->employee(TrainingRole::HrAdmin);
         $secret = (new Google2FA)->generateSecretKey();
         $hr->two_factor_secret = $secret;
+        $hr->two_factor_recovery_codes = TwoFactorRecoveryCodes::hashAll(TwoFactorRecoveryCodes::generate());
         $hr->save();
         $superAdmin->two_factor_secret = $secret;
+        $superAdmin->two_factor_recovery_codes = TwoFactorRecoveryCodes::hashAll(TwoFactorRecoveryCodes::generate());
         $superAdmin->save();
 
         $this->actingAs($superAdmin, 'web');
@@ -483,11 +606,99 @@ class TrainingLifecycleTest extends TestCase
             ->assertHasNoActionErrors();
 
         $this->assertNull($hr->fresh()->two_factor_secret);
+        $this->assertNull($hr->fresh()->two_factor_recovery_codes);
         $this->assertTrue(TrainingAuditEntry::where('subject_type', 'User')->where('subject_id', $hr->id)->where('operation', '2fa_reset')->exists());
 
         $this->artisan('training:reset-2fa', ['email' => $superAdmin->email, '--reason' => 'Pemulihan perangkat admin'])
             ->assertSuccessful();
         $this->assertNull($superAdmin->fresh()->two_factor_secret);
+        $this->assertNull($superAdmin->fresh()->two_factor_recovery_codes);
+    }
+
+    /** @return array{0: string, 1: list<string>} */
+    private function enableTwoFactor(User $admin): array
+    {
+        $otp = new Google2FA;
+        $this->actingAs($admin)->get('/member/keamanan', $this->headers())->assertOk();
+        $key = decrypt(session('pending_otp.'.$admin->id));
+        $this->post('/member/keamanan', ['password' => 'password', 'code' => $otp->getCurrentOtp($key), 'enable' => true])->assertRedirect();
+        $codes = session('recovery_codes');
+        $this->actingAs($admin->fresh());
+
+        return [$key, $codes];
+    }
+
+    public function test_recovery_codes_are_shown_once_stored_hashed_and_each_works_a_single_time(): void
+    {
+        $admin = $this->employee(TrainingRole::SuperAdmin);
+        [, $codes] = $this->enableTwoFactor($admin);
+
+        $this->assertCount(8, $codes);
+        $stored = $admin->fresh()->two_factor_recovery_codes;
+        $this->assertCount(8, $stored);
+        $this->assertSame([], array_intersect($codes, $stored));
+        $this->assertStringNotContainsString($codes[0], $admin->fresh()->getRawOriginal('two_factor_recovery_codes'));
+
+        $this->get('/member/keamanan', $this->headers())
+            ->assertJsonPath('props.recoveryCodes', $codes)
+            ->assertJsonPath('props.recoveryRemaining', 8);
+        $this->get('/member/keamanan', $this->headers())->assertJsonPath('props.recoveryCodes', null);
+
+        $this->post('/member/logout');
+        $credentials = ['email' => $admin->email, 'password' => 'password'];
+
+        $this->post('/member/login', $credentials + ['code' => 'aaaaa-bbbbb'])->assertSessionHasErrors('code');
+        $this->assertGuest();
+
+        $this->post('/member/login', $credentials + ['code' => strtoupper(str_replace('-', '', $codes[0]))])
+            ->assertRedirect()
+            ->assertSessionHas('training_notice', 'Kode pemulihan dipakai. Sisa 7 kode; buat kode baru di Keamanan akun.');
+        $this->assertAuthenticatedAs($admin);
+        $this->assertCount(7, $admin->fresh()->two_factor_recovery_codes);
+        $this->get('/admin/akun', $this->headers())->assertJsonPath('props.twoFactorRecoveryRemaining', 7);
+        $this->assertTrue(TrainingAuditEntry::where('subject_id', $admin->id)->where('operation', '2fa_recovery_used')->exists());
+
+        $this->post('/member/logout');
+        $this->post('/member/login', $credentials + ['code' => $codes[0]])->assertSessionHasErrors('code');
+        $this->assertGuest();
+
+        $this->post('/member/login', ['password' => 'wrong', 'code' => $codes[1]] + $credentials)->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertCount(7, $admin->fresh()->two_factor_recovery_codes);
+    }
+
+    public function test_regenerating_or_disabling_two_factor_invalidates_old_recovery_codes(): void
+    {
+        $admin = $this->employee(TrainingRole::SuperAdmin);
+        [$key, $codes] = $this->enableTwoFactor($admin);
+        $otp = new Google2FA;
+        $resetCounter = fn () => DB::table('users')->where('id', $admin->id)->update(['two_factor_counter' => 1]);
+
+        $resetCounter();
+        $this->post('/member/keamanan/kode-pemulihan', ['password' => 'wrong', 'code' => $otp->getCurrentOtp($key)])->assertSessionHasErrors('password');
+        $this->post('/member/keamanan/kode-pemulihan', ['password' => 'password', 'code' => '000000'])->assertSessionHasErrors('code');
+        $this->assertCount(8, $admin->fresh()->two_factor_recovery_codes);
+
+        $this->post('/member/keamanan/kode-pemulihan', ['password' => 'password', 'code' => $otp->getCurrentOtp($key)])->assertRedirect();
+        $fresh = session('recovery_codes');
+        $this->assertCount(8, $fresh);
+        $this->assertSame([], array_intersect($fresh, $codes));
+        $this->assertTrue(TrainingAuditEntry::where('subject_id', $admin->id)->where('operation', '2fa_recovery_regenerated')->exists());
+
+        $this->post('/member/logout');
+        $credentials = ['email' => $admin->email, 'password' => 'password'];
+        $this->post('/member/login', $credentials + ['code' => $codes[0]])->assertSessionHasErrors('code');
+        $this->assertGuest();
+        $this->post('/member/login', $credentials + ['code' => $fresh[0]])->assertRedirect();
+        $this->assertAuthenticatedAs($admin);
+
+        $resetCounter();
+        $this->post('/member/keamanan', ['password' => 'password', 'code' => $otp->getCurrentOtp($key), 'enable' => false])->assertRedirect();
+        $this->assertNull($admin->fresh()->two_factor_secret);
+        $this->assertNull($admin->fresh()->two_factor_recovery_codes);
+        $this->actingAs($admin->fresh());
+        $this->get('/member/keamanan', $this->headers())->assertJsonPath('props.recoveryRemaining', null);
+        $this->post('/member/keamanan/kode-pemulihan', ['password' => 'password', 'code' => '123456'])->assertSessionHasErrors('code');
     }
 
     public function test_module_pass_unlocks_next_module_but_only_final_pass_schedules_reviews(): void

@@ -15,7 +15,7 @@ class MemberInertia extends Middleware
     public function handle(Request $request, Closure $next)
     {
         // Direct visits from existing reminders use the signed-in user's panel.
-        if ($request->isMethod('GET') && $request->routeIs('member.compliance', 'member.push', 'member.two-factor') && ! $request->inertia()) {
+        if ($request->isMethod('GET') && $request->routeIs('member.account', 'member.compliance', 'member.push', 'member.two-factor') && ! $request->inertia()) {
             $user = $request->user('web');
             $panelId = match ($user?->role) {
                 TrainingRole::SuperAdmin => 'admin',

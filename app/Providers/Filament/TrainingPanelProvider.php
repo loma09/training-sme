@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ComplianceController;
 use App\Http\Controllers\PushController;
 use App\Http\Controllers\TwoFactorController;
@@ -55,6 +56,7 @@ abstract class TrainingPanelProvider extends PanelProvider
                 Route::middleware(MemberInertia::class)->name('portal.')->group(function (): void {
                     Route::get('kepatuhan', [ComplianceController::class, 'index'])->name('compliance');
                     Route::get('notifikasi', [PushController::class, 'show'])->name('push');
+                    Route::get('akun', [AccountController::class, 'show'])->name('account');
                     Route::get('keamanan', [TwoFactorController::class, 'show'])->name('two-factor');
                 });
             })
@@ -65,9 +67,9 @@ abstract class TrainingPanelProvider extends PanelProvider
                 NavigationItem::make('Notifikasi')->icon('heroicon-o-bell')->sort(21)
                     ->url(fn () => $panel->route('portal.push'))
                     ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.push')),
-                NavigationItem::make('Keamanan akun')->icon('heroicon-o-lock-closed')->sort(22)
-                    ->url(fn () => $panel->route('portal.two-factor'))
-                    ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.two-factor')),
+                NavigationItem::make('Akun Saya')->icon('heroicon-o-user-circle')->sort(22)
+                    ->url(fn () => $panel->route('portal.account'))
+                    ->isActiveWhen(fn () => request()->routeIs('filament.*.portal.account', 'filament.*.portal.two-factor')),
             ])
             ->authGuard('web')
             ->login(fn () => redirect()->route('login'))

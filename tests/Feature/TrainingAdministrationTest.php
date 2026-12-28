@@ -128,6 +128,24 @@ class TrainingAdministrationTest extends TestCase
         $this->assertSame($department->id, $member->fresh()->department_id);
     }
 
+    public function test_each_employee_column_can_be_hidden_and_restored(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->employee(TrainingRole::SuperAdmin));
+        $page = Livewire::test(ListUsers::class);
+        $columns = $page->get('tableColumns');
+
+        foreach ($columns as $index => $column) {
+            $columns[$index]['isToggled'] = false;
+            $page->call('applyTableColumnManager', $columns);
+            $this->assertTrue($page->instance()->isTableColumnToggledHidden($column['name']), $column['name']);
+
+            $columns[$index]['isToggled'] = true;
+            $page->call('applyTableColumnManager', $columns);
+            $this->assertFalse($page->instance()->isTableColumnToggledHidden($column['name']), $column['name']);
+        }
+    }
+
     public function test_direct_creation_of_organization_options_from_employee_form(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));

@@ -7,6 +7,7 @@ use App\Filament\Resources\TrainingBatchResource;
 use App\Models\TrainingBatch;
 use App\Models\TrainingMaterial;
 use Filament\Actions\Action;
+use Filament\Support\Enums\IconPosition;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -33,7 +34,14 @@ class RecentBatchesWidget extends TableWidget
 
         return $table
             ->heading('Batch terbaru')
-            ->description($isSme ? 'Enam batch terbaru yang sedang Anda dampingi.' : 'Pantauan cepat materi dan kelulusan pada enam batch terbaru.')
+            ->headerActions([
+                Action::make('allBatches')
+                    ->label('Semua batch')
+                    ->link()
+                    ->icon('heroicon-m-arrow-right')
+                    ->iconPosition(IconPosition::After)
+                    ->url(TrainingBatchResource::getUrl('index')),
+            ])
             ->query(
                 TrainingBatch::query()
                     ->whereNull('archived_at')
@@ -63,7 +71,6 @@ class RecentBatchesWidget extends TableWidget
                     ->date('d M Y')->description(fn (TrainingBatch $record): string => $record->isUpcoming() ? 'Terjadwal' : 'Aktif'),
                 TextColumn::make('materials_summary')
                     ->label('Materi')
-                    ->badge()
                     ->state(function (TrainingBatch $record): string {
                         if ($record->pending_materials_count > 0) {
                             return "{$record->pending_materials_count} menunggu";
@@ -72,36 +79,21 @@ class RecentBatchesWidget extends TableWidget
                         return $record->approved_materials_count > 0
                             ? "{$record->approved_materials_count} disetujui"
                             : 'Belum ada';
-                    })
-                    ->color(function (TrainingBatch $record): string {
-                        if ($record->pending_materials_count > 0) {
-                            return 'warning';
-                        }
-
-                        return $record->approved_materials_count > 0 ? 'success' : 'gray';
                     }),
                 TextColumn::make('pass_summary')
                     ->label('Kelulusan')
-                    ->badge()
-                    ->state(fn (TrainingBatch $record): string => $record->isUpcoming() ? 'Belum dimulai' : "{$record->passed_participants_count} / {$record->active_participants_count} lulus")
-                    ->color(function (TrainingBatch $record): string {
-                        if ($record->active_participants_count === 0) {
-                            return 'gray';
-                        }
-
-                        return $record->passed_participants_count >= $record->active_participants_count
-                            ? 'success'
-                            : ($record->passed_participants_count > 0 ? 'info' : 'gray');
-                    }),
+                    ->state(fn (TrainingBatch $record): string => $record->isUpcoming() ? 'Belum dimulai' : "{$record->passed_participants_count} / {$record->active_participants_count} lulus"),
             ])
             ->recordActions([
                 Action::make('materials')
                     ->label('Materi')
+                    ->link()
                     ->icon(Heroicon::OutlinedDocumentText)
                     ->visible(fn (TrainingBatch $record): bool => Gate::allows('viewMaterials', $record))
                     ->url(fn (TrainingBatch $record): string => TrainingBatchResource::getUrl('materials', ['record' => $record])),
                 Action::make('results')
                     ->label('Hasil')
+                    ->link()
                     ->icon(Heroicon::OutlinedChartBar)
                     ->visible(fn (TrainingBatch $record): bool => Gate::allows('viewParticipantResults', $record))
                     ->url(fn (TrainingBatch $record): string => TrainingBatchResource::getUrl('results', ['record' => $record])),

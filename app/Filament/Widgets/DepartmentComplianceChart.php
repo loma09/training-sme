@@ -4,13 +4,13 @@ namespace App\Filament\Widgets;
 
 use App\Enums\TrainingRole;
 use App\Models\TrainingAssignment;
-use BackedEnum;
-use Filament\Support\Icons\Heroicon;
-use Filament\Widgets\ChartWidget;
-use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Str;
+use App\Models\TrainingAttempt;
+use App\Models\TrainingBatch;
+use App\Models\TrainingModule;
+use Filament\Widgets\Widget;
+use Illuminate\Support\Facades\DB;
 
-class DepartmentComplianceChart extends ChartWidget
+class DepartmentComplianceChart extends Widget
 {
     protected static ?bool $isLazyLoaded = false;
 
@@ -21,165 +21,78 @@ class DepartmentComplianceChart extends ChartWidget
         'xl' => 7,
     ];
 
-    protected ?string $maxHeight = '320px';
-
-    public function getHeading(): string|Htmlable|null
-    {
-        return auth()->user()?->role === TrainingRole::Sme
-            ? 'Progres peserta per batch'
-            : 'Progres pelatihan per departemen';
-    }
-
-    public function getDescription(): string|Htmlable|null
-    {
-        return auth()->user()?->role === TrainingRole::Sme
-            ? 'Distribusi kelulusan post-test pada batch aktif yang Anda dampingi.'
-            : 'Perbandingan peserta lulus, dalam proses, dan terlambat pada batch aktif.';
-    }
-
-    public function getEmptyStateHeading(): string|Htmlable
-    {
-        return 'Belum ada data progres';
-    }
-
-    public function getEmptyStateDescription(): string|Htmlable|null
-    {
-        return 'Grafik akan muncul otomatis setelah peserta ditugaskan ke batch training aktif.';
-    }
-
-    public function getEmptyStateIcon(): string|BackedEnum|Htmlable
-    {
-        return Heroicon::OutlinedChartBar;
-    }
-
-    protected function getType(): string
-    {
-        return 'bar';
-    }
+    protected string $view = 'filament.widgets.department-compliance';
 
     /**
      * @return array<string, mixed>
      */
-    protected function getData(): array
+    protected function getViewData(): array
     {
         $user = auth()->user();
         $isSme = $user?->role === TrainingRole::Sme;
 
-        $assignments = TrainingAssignment::query()
-            ->whereHas('trainingBatch', fn ($q) => $q->whereNull('archived_at'))
-            ->whereHas('member', fn ($q) => $q->whereNull('deactivated_at'))
-            ->when($isSme, fn ($q) => $q->where('sme_id', $user->id))
-            ->with([
-                'member:id,department_id',
-                'member.department:id,name',
-                'trainingBatch:id,title,scheduled_on,post_test_due_on,post_test_by_module,pass_score',
-                'trainingBatch.modules:id,training_batch_id,title,position',
-                'latestAttempt',
-                'moduleAttempts',
-            ])
-            ->get();
+        $today = today(TrainingBatch::POST_TEST_TIMEZONE)->toDateString();
+        $group = $isSme ? 'batch.id' : 'member.department_id';
+        $label = $isSme ? 'batch.title' : 'department.name';
 
-        if ($assignments->isEmpty()) {
-            return [];
-        }
+        // Keep the same latest-attempt and current pass mark rules as postTestStatus().
+        $latestScore = TrainingAttempt::query()
+            ->select('score')
+            ->whereColumn('training_assignment_id', 'training_assignments.id')
+            ->latest('number')->limit(1);
+        $moduleScore = (clone $latestScore)->whereColumn('training_module_id', 'training_modules.id');
+        $lowestModuleScore = TrainingModule::query()
+            ->whereColumn('training_modules.training_batch_id', 'batch.id')
+            // A missing attempt must prevent a pass, even when all other modules passed.
+            ->selectRaw("MIN(COALESCE(({$moduleScore->toSql()}), -1))", $moduleScore->getBindings());
 
-        /** @var array<string, array{label: string, passed: int, progress: int, scheduled: int, overdue: int, total: int}> $buckets */
-        $buckets = [];
+        $scores = TrainingAssignment::query()
+            ->join('training_batches as batch', 'batch.id', '=', 'training_assignments.training_batch_id')
+            ->join('users as member', 'member.id', '=', 'training_assignments.member_id')
+            ->leftJoin('departments as department', 'department.id', '=', 'member.department_id')
+            ->whereNull('batch.archived_at')
+            ->whereNull('member.deactivated_at')
+            ->when($isSme, fn ($q) => $q->where('training_assignments.sme_id', $user->id))
+            ->select(["{$group} as group_id", "{$label} as group_label"])
+            ->addSelect(['training_assignments.id', 'batch.scheduled_on', 'batch.post_test_due_on', 'batch.post_test_by_module',
+                'batch.pass_score', 'training_assignments.post_test_extended_until'])
+            ->selectSub($latestScore->whereNull('training_module_id'), 'final_score')
+            ->selectSub($lowestModuleScore, 'module_score');
 
-        foreach ($assignments as $assignment) {
-            $batch = $assignment->trainingBatch;
-            $key = $isSme ? $batch->id : ($assignment->member->department_id ?? 0);
-            $label = $isSme
-                ? Str::limit($batch->title, 26).' #'.$batch->id
-                : ($assignment->member?->department?->name ?? 'Tanpa departemen');
+        $assignments = DB::query()->fromSub($scores, 'scores')
+            ->select('id', 'group_id', 'group_label')
+            ->selectRaw("CASE
+                WHEN DATE(scheduled_on) > ? THEN 'scheduled'
+                WHEN (CASE WHEN post_test_by_module THEN module_score ELSE final_score END) >= pass_score THEN 'passed'
+                WHEN DATE(post_test_due_on) < ? AND (post_test_extended_until IS NULL OR DATE(post_test_extended_until) < ?) THEN 'overdue'
+                ELSE 'progress' END AS status", [$today, $today, $today]);
 
-            $buckets[$key] ??= ['label' => $label, 'passed' => 0, 'progress' => 0, 'scheduled' => 0, 'overdue' => 0, 'total' => 0];
-            $status = $batch->isUpcoming() ? 'scheduled' : $assignment->postTestStatus($batch);
-
-            match ($status) {
-                'passed' => $buckets[$key]['passed']++,
-                'scheduled' => $buckets[$key]['scheduled']++,
-                'overdue' => $buckets[$key]['overdue']++,
-                default => $buckets[$key]['progress']++,
-            };
-            $buckets[$key]['total']++;
-        }
-
-        uasort($buckets, fn (array $a, array $b): int => $b['total'] <=> $a['total']);
-        $buckets = array_slice($buckets, 0, $isSme ? 6 : 8, true);
+        $buckets = DB::query()->fromSub($assignments, 'results')
+            ->select('group_id', 'group_label')
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw("SUM(status = 'passed') AS passed, SUM(status = 'progress') AS progress")
+            ->selectRaw("SUM(status = 'scheduled') AS scheduled, SUM(status = 'overdue') AS overdue")
+            ->groupBy('group_id', 'group_label')
+            ->orderByDesc('total')->orderByRaw('MIN(id)')
+            ->limit($isSme ? 6 : 8)
+            ->get()
+            ->mapWithKeys(fn ($row) => [($row->group_id ?? 0) => [
+                'label' => $isSme ? $row->group_label.' #'.$row->group_id : ($row->group_label ?? 'Tanpa departemen'),
+                'passed' => (int) $row->passed,
+                'progress' => (int) $row->progress,
+                'scheduled' => (int) $row->scheduled,
+                'overdue' => (int) $row->overdue,
+                'total' => (int) $row->total,
+            ]])->all();
 
         return [
-            'labels' => array_column($buckets, 'label'),
-            'datasets' => [
-                [
-                    'label' => 'Lulus post-test',
-                    'data' => array_column($buckets, 'passed'),
-                    'backgroundColor' => '#00579B',
-                    'borderRadius' => 5,
-                    'barThickness' => 18,
-                ],
-                [
-                    'label' => 'Dalam proses',
-                    'data' => array_column($buckets, 'progress'),
-                    'backgroundColor' => '#93C5FD',
-                    'borderRadius' => 5,
-                    'barThickness' => 18,
-                ],
-                [
-                    'label' => 'Terjadwal',
-                    'data' => array_column($buckets, 'scheduled'),
-                    'backgroundColor' => '#94A3B8',
-                    'borderRadius' => 5,
-                    'barThickness' => 18,
-                ],
-                [
-                    'label' => 'Terlambat',
-                    'data' => array_column($buckets, 'overdue'),
-                    'backgroundColor' => '#E11D48',
-                    'borderRadius' => 5,
-                    'barThickness' => 18,
-                ],
-            ],
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
-    protected function getOptions(): ?array
-    {
-        return [
-            'indexAxis' => 'y',
-            'maintainAspectRatio' => false,
-            'plugins' => [
-                'legend' => [
-                    'position' => 'bottom',
-                    'labels' => [
-                        'boxWidth' => 10,
-                        'boxHeight' => 10,
-                        'usePointStyle' => true,
-                        'pointStyle' => 'circle',
-                        'padding' => 16,
-                    ],
-                ],
-            ],
-            'scales' => [
-                'x' => [
-                    'stacked' => true,
-                    'beginAtZero' => true,
-                    'ticks' => [
-                        'precision' => 0,
-                    ],
-                    'grid' => [
-                        'color' => 'rgba(148, 163, 184, 0.16)',
-                    ],
-                ],
-                'y' => [
-                    'stacked' => true,
-                    'grid' => [
-                        'display' => false,
-                    ],
-                ],
+            'heading' => $isSme ? 'Progres peserta per batch' : 'Progres pelatihan per departemen',
+            'rows' => $buckets,
+            'statuses' => [
+                'passed' => 'Lulus',
+                'progress' => 'Dalam proses',
+                'scheduled' => 'Terjadwal',
+                'overdue' => 'Terlambat',
             ],
         ];
     }

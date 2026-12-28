@@ -35,13 +35,20 @@ class ActionQueueWidget extends Widget
         $isSme = $user?->role === TrainingRole::Sme;
         $items = $isSme ? $this->smeItems($user->id) : $this->adminItems();
 
+        $upcoming = empty($items)
+            ? TrainingBatchResource::getEloquentQuery()
+                ->whereNull('archived_at')
+                ->whereDate('scheduled_on', '>', TrainingFollowUp::today())
+                ->orderBy('scheduled_on')
+                ->orderBy('id')
+                ->limit(3)
+                ->get(['id', 'title', 'scheduled_on', 'location'])
+            : collect();
+
         return [
-            'heading' => 'Perlu tindakan',
-            'subheading' => $isSme
-                ? 'Item pendampingan yang perlu segera ditindaklanjuti.'
-                : 'Prioritas tinjauan dan eskalasi pada batch aktif.',
+            'heading' => $upcoming->isEmpty() ? 'Perlu tindakan' : 'Jadwal terdekat',
+            'upcoming' => $upcoming,
             'items' => $items,
-            'totalCount' => count($items),
         ];
     }
 
