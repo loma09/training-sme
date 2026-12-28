@@ -47,10 +47,10 @@ if [[ ! -e "$env_file" ]]; then
 fi
 check_env
 compose=(docker compose -p training-sme-codespaces --env-file "$env_file")
-"${compose[@]}" up -d --wait app db
+"${compose[@]}" up -d --wait --build app db
 "${compose[@]}" exec -T --user www-data app php artisan migrate --force
 "${compose[@]}" up -d --wait scheduler worker
 for seeder in DemoUserSeeder DemoTrainingSeeder DemoK3TrainingSeeder; do
     "${compose[@]}" exec -T --user www-data app php artisan db:seed --class="$seeder" --force
 done
-printf 'Portal demo: %s/member/login\n' "$url"
+printf 'Portal demo: %s/\n' "$url"

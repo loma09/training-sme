@@ -30,6 +30,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -383,6 +384,132 @@ class TrainingLifecycleTest extends TestCase
         $job = new SendTrainingNotice($member->id, 'push', 'Pengingat', 'Buka training', '/member', 'test-event');
         $job->handle($push);
         $job->handle($push);
+    }
+
+    private function subscribeForReminder(User $user): void
+    {
+        DB::table('training_push_subscriptions')->insert([
+            'user_id' => $user->id, 'endpoint_hash' => hash('sha256', 'device-'.$user->id), 'subscription' => 'fake',
+        ]);
+    }
+
+    public function test_batch_push_only_goes_to_new_assignees(): void
+    {
+        Queue::fake([SendTrainingNotice::class]);
+        Notification::fake();
+        [$batch, $assignment, $member, $sme] = $this->course();
+        $other = $this->employee(TrainingRole::Member);
+        $second = $this->employee(TrainingRole::Sme);
+        $rows = [
+            ['member_id' => $member->id, 'sme_id' => $sme->id],
+            ['member_id' => $other->id, 'sme_id' => $second->id],
+        ];
+        $batch->syncAssignments($rows);
+        $batch->syncAssignments($rows);
+
+        Queue::assertPushed(SendTrainingNotice::class, 2);
+        Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $other->id
+            && $job->channel === 'push' && $job->url === route('member.materials', $batch, absolute: false));
+        Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $second->id
+            && $job->url === route('filament.workspace.resources.batch-training.attendance', $batch, absolute: false));
+    }
+
+    public function test_locked_material_only_triggers_a_push_after_passing_the_previous_module(): void
+    {
+        [$batch, $assignment, $member] = $this->course();
+        $this->subscribeForReminder($member);
+        $batch->update(['post_test_by_module' => true]);
+        $first = $batch->modules()->create(['position' => 1, 'title' => 'Awal']);
+        $second = $batch->modules()->create(['position' => 2, 'title' => 'Lanjutan']);
+        $batch->materials()->sole()->update(['training_module_id' => $second->id, 'version' => 2]);
+        Queue::fake([SendTrainingNotice::class]);
+
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        Queue::assertNothingPushed();
+        $assignment->attempts()->create(['number' => 1, 'training_module_id' => $first->id, 'score' => 100, 'pass_score' => 85, 'answers' => []]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+
+        Queue::assertPushed(SendTrainingNotice::class, 1);
+        Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $member->id
+            && $job->url === route('member.materials', $batch, absolute: false));
+    }
+
+    public function test_only_open_unread_approved_material_versions_trigger_one_push(): void
+    {
+        [$batch, , $member] = $this->course();
+        $this->subscribeForReminder($member);
+        Queue::fake([SendTrainingNotice::class]);
+        $batch->update(['scheduled_on' => '2027-02-01']);
+        $material = $batch->materials()->sole();
+        $material->update(['version' => 2, 'status' => TrainingMaterial::PENDING]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $this->travel(1)->day();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $material->update(['version' => 1, 'status' => TrainingMaterial::APPROVED]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        Queue::assertNothingPushed();
+
+        $material->update(['version' => 2]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+
+        Queue::assertPushed(SendTrainingNotice::class, 1);
+        Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $member->id
+            && $job->channel === 'push' && $job->subject === 'Materi siap dipelajari');
+    }
+
+    public function test_deadline_push_respects_individual_extension_jakarta_time_and_passing(): void
+    {
+        [$batch, $assignment, $member, $sme] = $this->course();
+        $this->subscribeForReminder($member);
+        $passed = $this->employee(TrainingRole::Member);
+        $this->subscribeForReminder($passed);
+        $other = $batch->assignments()->create(['member_id' => $passed->id, 'sme_id' => $sme->id]);
+        $other->attempts()->create(['number' => 1, 'score' => 100, 'pass_score' => 85, 'answers' => []]);
+        $batch->update(['post_test_due_on' => '2027-02-01']);
+        $assignment->post_test_extended_until = '2027-02-02';
+        $assignment->save();
+        Queue::fake([SendTrainingNotice::class]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $this->travelTo(CarbonImmutable::parse('2027-02-01 07:59 Asia/Jakarta'));
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        Queue::assertNothingPushed();
+
+        $this->travel(1)->minute();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $this->travel(5)->minutes();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+
+        Queue::assertPushed(SendTrainingNotice::class, 1);
+        Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $member->id
+            && $job->subject === 'Post-test berakhir besok' && str_contains($job->body, '02/02/2027'));
+    }
+
+    public function test_briefing_push_only_reminds_active_invitees_and_their_sme_once_in_the_last_half_hour(): void
+    {
+        [$batch, $assignment, $member, $sme] = $this->course();
+        $this->subscribeForReminder($member);
+        $this->subscribeForReminder($sme);
+        $url = route('member.briefings', $batch);
+        $data = ['start' => '2027-01-31T10:00', 'minutes' => 30, 'location' => 'Ruang 1', 'members' => [$assignment->id]];
+        $this->actingAs($sme)->post($url, $data)->assertRedirect();
+        $id = DB::table('briefings')->sole()->id;
+        $this->post($url.'/'.$id, ['action' => 'cancel'])->assertRedirect();
+        $this->post($url, $data)->assertRedirect();
+        Queue::fake([SendTrainingNotice::class]);
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        Queue::assertNothingPushed();
+
+        $this->travel(30)->minutes();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+        $this->travel(5)->minutes();
+        $this->artisan('training:push-reminders')->assertSuccessful();
+
+        Queue::assertPushed(SendTrainingNotice::class, 2);
+        foreach ([$member, $sme] as $user) {
+            Queue::assertPushed(SendTrainingNotice::class, fn ($job) => $job->recipientId === $user->id
+                && $job->subject === 'Sosialisasi segera dimulai' && str_contains($job->body, '10:00 WIB'));
+        }
     }
 
     private function course(bool $withApprovedMaterial = true): array

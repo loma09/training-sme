@@ -231,6 +231,16 @@ class TrainingBatch extends Model
         DB::afterCommit(function () use ($newMemberIds, $newSmeIds): void {
             foreach ([TrainingRole::Sme->value => $newSmeIds, TrainingRole::Member->value => $newMemberIds] as $role => $ids) {
                 User::query()->whereIn('id', $ids)->whereNull('deactivated_at')->each(function (User $user) use ($role): void {
+                    $isSme = $role === TrainingRole::Sme->value;
+                    TrainingFollowUp::notice(
+                        $user,
+                        $isSme ? 'Penugasan SME baru' : 'Training baru',
+                        $this->title.' · '.$this->scheduled_on->locale('id')->translatedFormat('j F Y'),
+                        $isSme ? route('filament.workspace.resources.batch-training.attendance', $this, absolute: false)
+                            : route('member.materials', $this, absolute: false),
+                        channels: ['push'],
+                    );
+
                     try {
                         Notification::send($user, new TrainingAssignedNotification($this, TrainingRole::from($role)));
                     } catch (Throwable $exception) {

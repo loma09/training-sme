@@ -56,14 +56,14 @@ class TrainingFollowUp
         }
     }
 
-    public static function notice(User $recipient, string $subject, string $body, string $url = '/member/kepatuhan', ?string $eventId = null): bool
+    public static function notice(User $recipient, string $subject, string $body, string $url = '/member/kepatuhan', ?string $eventId = null, array $channels = ['push', 'mail']): bool
     {
         if (! $recipient->hasLoginAccount() || $recipient->deactivated_at) {
             return false;
         }
 
         $queued = true;
-        foreach (['push', 'mail'] as $channel) {
+        foreach ($channels as $channel) {
             try {
                 Bus::dispatch(new SendTrainingNotice($recipient->id, $channel, $subject, $body, $url, $eventId));
             } catch (Throwable $error) {

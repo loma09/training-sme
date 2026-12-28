@@ -61,7 +61,7 @@ export default function PushSettings({ publicKey, endpoints }) {
         }}>Pasang Training SME</button>}
         <section className="ledger">
             <h2>{enabled === null ? 'Memeriksa dukungan browser' : enabled ? 'Notifikasi aktif' : 'Notifikasi nonaktif'}</h2>
-            <p>Terima jadwal sosialisasi dan pengingat evaluasi di perangkat ini. Aktifkan hanya di perangkat pribadi.</p>
+            <p>Dapatkan kabar tentang training baru, materi yang siap dipelajari, jadwal sosialisasi, tenggat post-test, dan evaluasi. Aktifkan hanya di perangkat pribadi.</p>
             {enabled !== null && <button disabled={busy} onClick={toggle}>{enabled ? 'Nonaktifkan notifikasi' : 'Aktifkan notifikasi'}</button>}
             <p role="status">{message}</p>
         </section>

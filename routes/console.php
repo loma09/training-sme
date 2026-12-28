@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Services\TrainingBackup;
 use App\Services\TrainingFollowUp;
+use App\Services\TrainingPushReminders;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,12 @@ Artisan::command('training:backup', function (TrainingBackup $backup): void {
     $backup->create();
     $this->info('Backup training selesai.');
 })->purpose('Cadangkan database dan materi Training SME');
+
+Artisan::command('training:push-reminders', function (TrainingPushReminders $reminders): void {
+    $reminders->send();
+})->purpose('Kirim pengingat materi, post-test, dan sosialisasi ke perangkat peserta');
+
+Schedule::command('training:push-reminders')->everyFiveMinutes()->withoutOverlapping(15);
 
 Artisan::command('training:reminders', function (): void {
     TrainingFollowUp::remind();
