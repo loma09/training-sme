@@ -27,3 +27,12 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Local AI tools
+/.agents/
+/.claude/
+/.codex/
+/.mcp.json
+/.antigravityignore
+/AGENTS.md
+/boost.json
