@@ -612,6 +612,48 @@ class TrainingLifecycleTest extends TestCase
         $this->assertSame(['2027-02-28', '2027-03-31', '2027-04-30'], DB::table('behavior_reviews')->orderBy('month')->pluck('due_on')->all());
     }
 
+    public function test_team_orders_only_actionable_reviews_and_returns_progress_for_direct_reports(): void
+    {
+        [$batch, $first, $member, $sme, $manager] = $this->course();
+        $first->attempts()->create(['score' => 90, 'number' => 1, 'answers' => [], 'pass_score' => 85]);
+        TrainingFollowUp::schedule($first, $batch);
+        $this->travel(15)->days();
+        $second = $this->employee(TrainingRole::Member);
+        $second->update(['manager_id' => $manager->id]);
+        $later = $batch->assignments()->create(['member_id' => $second->id, 'sme_id' => $sme->id]);
+        $later->attempts()->create(['score' => 95, 'number' => 1, 'answers' => [], 'pass_score' => 85]);
+        TrainingFollowUp::schedule($later, $batch);
+        $this->travel(30)->days();
+
+        $modules = TrainingBatch::create(['title' => 'Praktik', 'scheduled_on' => today(), 'post_test_by_module' => true, 'pass_score' => 85]);
+        $practice = $modules->assignments()->create(['member_id' => $member->id, 'sme_id' => $sme->id]);
+        foreach ([1 => 90, 2 => 45] as $number => $score) {
+            $module = $modules->modules()->create(['position' => $number, 'title' => 'Praktik '.$number]);
+            $practice->attempts()->create(['score' => $score, 'training_module_id' => $module->id, 'number' => $number, 'answers' => [], 'pass_score' => 85]);
+        }
+        $this->actingAs($member)->get('/member/tim', $this->headers())->assertForbidden();
+        $this->actingAs($this->employee(TrainingRole::Manager))->get('/member/tim', $this->headers())
+            ->assertJsonCount(0, 'props.assignments')->assertJsonCount(0, 'props.queue');
+        $page = $this->actingAs($manager)->get('/member/tim', $this->headers())->assertOk()
+            ->assertJsonCount(2, 'props.queue')
+            ->assertJsonPath('props.queue.0.assignmentId', $first->id)
+            ->assertJsonPath('props.queue.1.assignmentId', $later->id);
+        $progress = collect($page->json('props.assignments'))->firstWhere('id', $practice->id);
+        $this->assertSame($member->id, $progress['memberId']);
+        $this->assertSame(45, $progress['latestScore']);
+        $this->assertSame('passed', $progress['modules'][0]['status']);
+        $this->assertSame(45, $progress['modules'][1]['score']);
+        $id = DB::table('behavior_reviews')->where('training_assignment_id', $first->id)->where('month', 1)->value('id');
+        $this->post(route('member.review', $id), ['rating' => 3, 'observation' => 'Periksa label ulang.'])->assertRedirect();
+        $this->travel(15)->days();
+        $page = $this->get('/member/tim', $this->headers())->assertJsonPath('props.queue.1.month', 2);
+        $history = collect($page->json('props.assignments'))->firstWhere('id', $first->id)['tasks'];
+        $this->assertSame('Periksa label ulang.', $history[0]['observation']);
+        $this->assertSame(3, $history[0]['rating']);
+        $this->assertNotNull($history[1]['href']);
+        $this->assertNull($history[2]['href']);
+    }
+
     public function test_manager_reviews_and_exports_are_scoped_and_time_bound(): void
     {
         [$batch, $a, $member, $sme, $manager] = $this->course();
@@ -709,7 +751,30 @@ class TrainingLifecycleTest extends TestCase
         $this->post(route('member.review', $reviews[2]->id), ['rating' => 2, 'observation' => 'Penerapan di lini masih jarang dilakukan.'])->assertRedirect();
 
         $this->get('/member/kepatuhan', $this->headers())
-            ->assertJsonPath('props.rows.0.status', 'Perlu pembinaan');
+            ->assertJsonPath('props.rows.0.status', 'Perlu pembinaan')
+            ->assertJsonPath('props.rows.0.coaching.href', route('member.coaching', $reviews[2]->id));
+        $url = route('member.coaching', $reviews[2]->id);
+        $plan = ['phase' => 'plan', 'plan' => 'Latihan ulang pemeriksaan label.', 'due' => today()->addWeek()->toDateString()];
+        $result = ['phase' => 'result', 'result' => 'Mandiri selama tiga giliran kerja.'];
+        $this->post(route('member.coaching', $reviews[0]->id), $plan)->assertSessionHasErrors('phase');
+        $this->post($url, $result)->assertSessionHasErrors('phase');
+        $this->post($url, ['due' => '2020-01-01'] + $plan)->assertSessionHasErrors('due');
+        $this->actingAs($this->employee(TrainingRole::Manager))->post($url, $plan)->assertNotFound();
+        $hr = $this->employee(TrainingRole::HrAdmin);
+        $this->actingAs($hr)->post($url, $plan)->assertForbidden();
+        $this->actingAs($manager)->post($url, $plan)->assertRedirect();
+        $this->post($url, $plan)->assertSessionHasErrors('phase');
+        $this->travel(9)->days();
+        $this->actingAs($hr)->get('/member/kepatuhan?status=Perlu%20pembinaan', $this->headers())
+            ->assertJsonPath('props.rows.0.coaching.plan', $plan['plan'])
+            ->assertJsonPath('props.rows.0.coaching.late', true)
+            ->assertJsonPath('props.rows.0.coaching.href', null);
+        $this->actingAs($member)->get('/member/kepatuhan', $this->headers())->assertJsonPath('props.rows.0.coaching', null);
+        $this->actingAs($manager)->post($url, $result)->assertRedirect();
+        $this->post($url, $result)->assertSessionHasErrors('phase');
+        $this->actingAs($hr)->get('/member/kepatuhan', $this->headers())
+            ->assertJsonPath('props.rows.0.coaching.result', $result['result'])
+            ->assertJsonPath('props.rows.0.status', 'Selesai');
     }
 
     public function test_super_admin_and_console_can_reset_two_factor_with_audit(): void

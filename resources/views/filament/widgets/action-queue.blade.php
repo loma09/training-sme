@@ -1,6 +1,12 @@
 <x-filament-widgets::widget>
     <section class="dash-panel dash-queue">
-        <h2>{{ $heading }}</h2>
+        <div class="dash-panel-head">
+            <h2>{{ $heading }}</h2>
+            @php($displayCount = $upcoming->isNotEmpty() ? $upcoming->count() : count($items))
+            @if ($displayCount)
+                <span class="dash-count" title="Jumlah yang ditampilkan">{{ $displayCount }}</span>
+            @endif
+        </div>
         @if ($upcoming->isNotEmpty())
             <ul>
                 @foreach ($upcoming as $batch)

@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\TrainingRole;
 use App\Filament\Pages\TrainingBackups;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ComplianceController;
@@ -18,8 +17,6 @@ use App\Http\Controllers\TwoFactorController;
 use App\Http\Middleware\EnsureActiveTrainingAccount;
 use App\Http\Middleware\EnsureMember;
 use App\Http\Middleware\MemberInertia;
-use App\Models\User;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -70,21 +67,8 @@ Route::prefix('member')->name('member.')->middleware([MemberInertia::class, 'aut
     Route::get('/notifikasi', [PushController::class, 'show'])->name('push');
     Route::post('/notifikasi', [PushController::class, 'save'])->middleware('throttle:12,1,push:')->name('push.save');
 
-    Route::get('/tim', function (Request $request) {
-        abort_unless($request->user()->role === TrainingRole::Manager, 403);
-
-        return Inertia::render('Team', ['employees' => User::query()
-            ->where('manager_id', $request->user()->id)
-            ->whereNull('deactivated_at')->with(['department:id,name', 'position:id,name'])
-            ->orderBy('name')->get(['id', 'name', 'department_id', 'position_id'])
-            ->map(fn (User $employee): array => [
-                'id' => $employee->id,
-                'name' => $employee->name,
-                'department' => $employee->department?->name,
-                'position' => $employee->position?->name,
-            ]),
-        ]);
-    })->name('team');
+    Route::get('/tim', [ComplianceController::class, 'team'])->name('team');
+    Route::post('/evaluasi/{review}/pembinaan', [ComplianceController::class, 'coach'])->whereNumber('review')->name('coaching');
 
     Route::get('/kata-sandi-baru', [MemberPasswordSetupController::class, 'show'])->name('password.setup');
     Route::post('/kata-sandi-baru', [MemberPasswordSetupController::class, 'store'])

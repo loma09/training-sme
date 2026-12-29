@@ -215,6 +215,7 @@ class ActionQueueWidget extends Widget
             ->where('r.month', 3)
             ->whereNotNull('r.completed_at')
             ->where('r.rating', '<=', 2)
+            ->whereNull('r.coaching_completed_at')
             ->count();
 
         if ($coachingCount > 0) {

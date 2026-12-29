@@ -81,12 +81,23 @@ class TrainingReport
             })->values();
             $rated = $tasks->pluck('rating')->filter(fn ($value): bool => $value !== null);
             $averageRating = $rated->isEmpty() ? null : round((float) $rated->avg(), 1);
-            $scores = $batch->post_test_by_module ? $a->moduleResults($batch)->map(fn ($m) => $m['name'].' · '.($m['score'] ?? '—').' ('.$m['attempts'].'×)')->values()->all() : [($a->latestAttempt?->score ?? '—').' ('.($a->latestAttempt?->number ?? 0).'×)'];
+            $modules = $batch->post_test_by_module ? $a->moduleResults($batch)->values() : collect();
+            $scores = $batch->post_test_by_module ? $modules->map(fn ($m) => $m['name'].' · '.($m['score'] ?? '—').' ('.$m['attempts'].'×)')->values()->all() : [($a->latestAttempt?->score ?? '—').' ('.($a->latestAttempt?->number ?? 0).'×)'];
             $history = $attendance->get($a->id, collect())->map(fn ($m) => substr($m->starts_at, 0, 16).' '.($m->after_attempt_id ? 'Ulang' : 'Awal').' · '.match ($m->attendance) {
                 'present' => 'Hadir','absent' => 'Tidak hadir',default => 'Belum dicatat'
             })->all();
             $manager = $a->member->manager;
-            $rows->push(['id' => $a->id, 'member' => $a->member->name, 'department' => $a->member->department?->name, 'team' => $a->member->team?->name, 'category' => $batch->trainingCategory?->name, 'manager' => $manager?->role === TrainingRole::Manager && ! $manager->deactivated_at && $manager->hasLoginAccount() ? $manager->name : 'Belum ada atasan aktif', 'sme' => $a->sme->name, 'batch' => $batch->title, 'date' => $batch->scheduled_on->toDateString(), 'deadline' => $a->postTestDueOn($batch)?->toDateString(),
+            $progress = $viewer->role === TrainingRole::Manager ? [
+                'memberId' => $a->member_id,
+                'archived' => (bool) $batch->archived_at,
+                'active' => ! $batch->archived_at && $test !== 'passed' && $batch->scheduled_on->toDateString() <= TrainingFollowUp::today(),
+                'latestScore' => ($batch->post_test_by_module ? $a->moduleAttempts->first() : $a->latestAttempt)?->score,
+                'modules' => $modules,
+            ] : [];
+            $final = $reviews->get($a->id, collect())->firstWhere('month', 3);
+            $rows->push($progress + [
+                'coaching' => $final ? $this->coaching($viewer, $final) : null,
+                'id' => $a->id, 'member' => $a->member->name, 'department' => $a->member->department?->name, 'team' => $a->member->team?->name, 'category' => $batch->trainingCategory?->name, 'manager' => $manager?->role === TrainingRole::Manager && ! $manager->deactivated_at && $manager->hasLoginAccount() ? $manager->name : 'Belum ada atasan aktif', 'sme' => $a->sme->name, 'batch' => $batch->title, 'date' => $batch->scheduled_on->toDateString(), 'deadline' => $a->postTestDueOn($batch)?->toDateString(),
                 'scores' => $scores, 'attendance' => $history ?: [$batch->requires_attendance ? 'Belum dijadwalkan' : 'Tidak diwajibkan'], 'threshold' => $batch->pass_score,
                 'test' => match ($test) {
                     'passed' => 'Lulus','failed' => 'Belum lulus','overdue' => 'Lewat tenggat',default => 'Belum tes'
@@ -95,6 +106,23 @@ class TrainingReport
         }
 
         return $rows;
+    }
+
+    private function coaching(User $viewer, object $review): ?array
+    {
+        if (! in_array($viewer->role, [TrainingRole::Manager, TrainingRole::HrAdmin, TrainingRole::SuperAdmin], true)
+            || ! TrainingFollowUp::needsCoaching($review)) {
+            return null;
+        }
+
+        return [
+            'plan' => $review->coaching_plan,
+            'due' => $review->coaching_due_on,
+            'result' => $review->coaching_result,
+            'completed' => $review->coaching_completed_at ? CarbonImmutable::parse($review->coaching_completed_at)->setTimezone(TrainingBatch::POST_TEST_TIMEZONE)->toDateString() : null,
+            'late' => $review->coaching_due_on && ! $review->coaching_completed_at && $review->coaching_due_on < TrainingFollowUp::today(),
+            'href' => $viewer->role === TrainingRole::Manager && ! $review->coaching_completed_at ? route('member.coaching', $review->id) : null,
+        ];
     }
 
     public function export(Collection $rows, string $format): Response

@@ -16,7 +16,7 @@ class ComplianceQuery
         $reviews = DB::table('behavior_reviews')
             ->select('training_assignment_id')
             ->selectRaw('COUNT(completed_at) as done_count')
-            ->selectRaw('MAX(CASE WHEN month = 3 THEN rating END) as final_rating')
+            ->selectRaw('MAX(CASE WHEN month = 3 AND coaching_completed_at IS NULL THEN rating END) as final_rating')
             ->selectRaw('MIN(CASE WHEN completed_at IS NULL THEN opens_on END) as next_open')
             ->selectRaw('MIN(CASE WHEN completed_at IS NULL THEN due_on END) as next_due')
             ->groupBy('training_assignment_id');

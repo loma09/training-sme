@@ -334,3 +334,7 @@
 }
 .workflow .recovery-regenerate { margin-top: 1rem; }
 .workflow .recovery-regenerate > summary { font-weight: 650; }
+
+.workflow .coaching { margin-top: 1rem; }
+.workflow .coaching label { margin-block: .75rem; }
+.workflow .review-month p { white-space: pre-wrap; overflow-wrap: anywhere; }

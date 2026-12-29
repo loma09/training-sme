@@ -37,6 +37,11 @@ class TrainingFollowUp
         };
     }
 
+    public static function needsCoaching(object $review): bool
+    {
+        return (int) $review->month === 3 && $review->completed_at && in_array((int) $review->rating, [1, 2], true);
+    }
+
     public static function schedule(TrainingAssignment $assignment, TrainingBatch $batch): void
     {
         $assignment->unsetRelation('latestAttempt')->unsetRelation('moduleAttempts');

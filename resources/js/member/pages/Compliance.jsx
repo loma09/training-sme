@@ -2,41 +2,13 @@ import { Link, useForm, usePage } from '@inertiajs/react';
 import Shell from '../Shell';
 import { useState } from 'react';
 
-function date(value) {
-    return new Date(value.slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day:'numeric', month:'short', year:'numeric' });
-}
+import { Coaching, Review, date } from '../Evaluation';
 
 const states = ['Terlambat', 'Perlu pembinaan', 'Perlu penilaian', 'Evaluasi terjadwal', 'Dalam pelatihan', 'Terjadwal', 'Lulus sebelum evaluasi', 'Selesai'];
 
-function Review({ task }) {
-    const form = useForm({ rating: '', observation: '' });
-    return <div className="review-month">
-        <h3>Bulan {task.month}</h3>
-        <p>{date(task.opens)} – {date(task.due)}</p>
-        <strong data-status={task.status}>{task.status}{task.completed && ' · ' + date(task.completed) + ' · ' + task.rating + '/5'}</strong>
-        {task.observation && <p>{task.observation}</p>}
-        {task.href && <form onSubmit={e => {
-            e.preventDefault();
-            if (confirm('Kirim penilaian bulan ' + task.month + '? Nilai yang dikirim akan dikunci.')) form.post(task.href, { preserveScroll: true });
-        }}>
-            <label>Penerapan di tempat kerja
-                <select required value={form.data.rating} onChange={e => form.setData('rating', e.target.value)}>
-                    <option value="">Pilih penilaian</option>
-                    {['Belum diterapkan','Jarang','Kadang-kadang','Sering','Konsisten'].map((text,i) => <option key={i} value={i+1}>{i+1} · {text}</option>)}
-                </select>
-            </label>
-            <label>Contoh perilaku
-                <textarea rows={3} minLength={5} maxLength={1500} required value={form.data.observation} onChange={e => form.setData('observation', e.target.value)} />
-            </label>
-            {Object.values(form.errors).map(e => <p role="alert" key={e} className="form-error">{e}</p>)}
-            <button disabled={form.processing}>Kirim penilaian</button>
-        </form>}
-    </div>;
-}
-
-export default function Compliance({ rows, filters, counts, page, total, teams, categories }) {
+export default function Compliance({ today, rows, filters, counts, page, total, teams, categories }) {
     const form = useForm(filters);
-    const [expanded, setExpanded] = useState(() => rows.filter(row => row.tasks.some(t => t.href)).map(row => row.id));
+    const [expanded, setExpanded] = useState(() => rows.filter(row => row.coaching?.href || row.tasks.some(t => t.href)).map(row => row.id));
     const query = new URLSearchParams(filters).toString();
     const base = usePage().url.split('?')[0];
     return <Shell title="Kepatuhan & evaluasi" className="workflow">
@@ -69,7 +41,9 @@ export default function Compliance({ rows, filters, counts, page, total, teams, 
             const open = event.currentTarget.open;
             setExpanded(ids => ids.includes(row.id) === open ? ids : open ? [...ids, row.id] : ids.filter(id => id !== row.id));
         }}>
-            <summary><strong>{row.member} · {row.batch}</strong> <span data-status={row.status}>{row.status}</span></summary>
+            <summary><strong>{row.member} · {row.batch}</strong> <span data-status={row.coaching?.late ? 'Terlambat' : row.status}>
+                {row.coaching?.completed ? 'Pembinaan selesai' : row.coaching?.late ? 'Pembinaan terlambat' : row.coaching?.plan ? 'Pembinaan berjalan' : row.status}
+            </span></summary>
             <p>{[row.department, row.team && 'Tim ' + row.team, row.category && 'Kategori ' + row.category].filter(Boolean).join(' · ')}</p>
             <p>Atasan {row.manager} · SME {row.sme}</p>
             <p>Training {date(row.date)} · {row.deadline ? 'Tenggat ' + date(row.deadline) : 'Tanpa tenggat'} · Waktu WIB{row.averageRating !== null && row.averageRating !== undefined ? ` · Rata-rata evaluasi ${row.averageRating}/5` : ''}</p>
@@ -78,6 +52,7 @@ export default function Compliance({ rows, filters, counts, page, total, teams, 
                 <div><h3>Post-test · {row.test}</h3><p>Nilai minimal {row.threshold}</p>{row.scores.map((text,i) => <p key={i}>{text}</p>)}</div>
             </div>
             {row.tasks.length > 0 && <div className="review-grid">{row.tasks.map(task => <Review key={task.month} task={task}/>)}</div>}
+            {row.coaching && <Coaching key={row.coaching.plan ? 'result' : 'plan'} coaching={row.coaching} today={today} />}
         </details>)}
         {total > 20 && <nav className="fields">
             {page > 1 && <Link href={base + '?' + query + '&page=' + (page-1)}>Sebelumnya</Link>}
